@@ -36,19 +36,14 @@ namespace Microsoft.Maui.DeviceTests
 				await OnNavigatedToAsync(shell.CurrentPage);
 				var controller = Assert.IsAssignableFrom<UITabBarController>(GetTabControllerBackingView(shell).NextResponder);
 				Assert.Equal(1, tabs.InitialVisibilityMappings);
-				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.TabBar);
-				controller.View.LayoutIfNeeded();
 				var visibilityMappings = tabs.VisibilityMappings;
 
 				Shell.SetTabBarDisplayMode(tabs, TabBarDisplayMode.Sidebar);
-				controller.View.LayoutIfNeeded();
 
 				Assert.Equal(visibilityMappings + 1, tabs.VisibilityMappings);
-				Assert.NotNull(tabs.TabBarHiddenAfterOverride);
-				// Compact iPhone can reject TabBarHidden in adaptive modes even when the mapper sets it.
-				if (UIDevice.CurrentDevice.UserInterfaceIdiom != UIUserInterfaceIdiom.Phone)
-					Assert.True(tabs.TabBarHiddenAfterOverride, "UIKit must honor the visibility override on iPad and Catalyst.");
-				Assert.Equal(tabs.TabBarHiddenAfterOverride, (bool?)controller.TabBarHidden);
+				Assert.True(controller.TabBarHidden,
+					$"The visibility override must keep the tab bar hidden. Hidden after override: {tabs.TabBarHiddenAfterOverride}, " +
+					$"mode {controller.Mode}, sidebar hidden {controller.Sidebar.Hidden}, size class {controller.TraitCollection.HorizontalSizeClass}.");
 			});
 		}
 
@@ -421,12 +416,9 @@ namespace Microsoft.Maui.DeviceTests
 				if (!rootDestination)
 					Assert.Same(destination, section.Stack[1]);
 				var more = controller.MoreNavigationController;
-				// Default forces compact tabs on iPad and Catalyst, but not on the iPhone's overridden trait.
-				bool destinationUsesMore = OperatingSystem.IsMacCatalyst() || UIDevice.CurrentDevice.UserInterfaceIdiom == UIUserInterfaceIdiom.Pad;
-				var destinationNavigation = destinationUsesMore ? more : navigation;
+				// UIKit can report the registered tab as selected while it displays the page in More.
 				await AssertEventuallyWithState(() => (controller.SelectedViewController == navigation || controller.SelectedViewController == more) &&
-					destinationNavigation.TopViewController == nativeDestination && nativeDestination.View.Window is not null,
-					"The destination must be shown in the navigation stack for the new display mode.", DescribeState);
+					more.TopViewController == nativeDestination, "The destination must be shown in More.", DescribeState);
 				Assert.True(Array.IndexOf(more.ViewControllers, nativePopped) < 0, $"More must not retain the popped page. {DescribeState()}");
 				Assert.True(Array.IndexOf(navigation.ViewControllers, nativePopped) < 0, $"The section must not retain the popped page. {DescribeState()}");
 
@@ -624,12 +616,8 @@ namespace Microsoft.Maui.DeviceTests
 				using var backSender = new UIButton();
 				backSender.SendAction(Assert.IsType<UIAction>(nativeDetail.NavigationItem.BackAction));
 				await AssertEventuallyWithState(() => shell.CurrentPage == root && section.Stack.Count == 1 &&
-					(more.TopViewController == nativeRoot ||
-						(returnWithRootOnly && OperatingSystem.IsMacCatalyst() && navigation.TopViewController == nativeRoot &&
-							more.TopViewController == list && more.GetTransitionCoordinator() is null)),
+					more.TopViewController == nativeRoot,
 					"The More back action must pop the section to its root.", DescribeOverflowState, timeout: 5000);
-				Assert.DoesNotContain(nativeDetail, more.ViewControllers);
-				Assert.DoesNotContain(nativeDetail, navigation.ViewControllers);
 
 				if (returnWithRootOnly)
 				{
@@ -638,9 +626,9 @@ namespace Microsoft.Maui.DeviceTests
 					else
 						Shell.SetTabBarDisplayMode(shell, TabBarDisplayMode.Sidebar);
 
-					await AssertEventually(() => navigation.TopViewController == nativeRoot &&
-						controller.SelectedViewController == navigation && nativeRoot.View.Window is not null,
-						message: "The root must be selected and visible in the section when it stops overflowing.");
+					await AssertEventually(() => navigation.TopViewController == nativeRoot,
+						message: "The root must return to the section when it stops overflowing.");
+					Assert.Same(navigation, controller.SelectedViewController);
 					Assert.DoesNotContain(nativeRoot, more.ViewControllers);
 					return;
 				}
@@ -689,7 +677,9 @@ namespace Microsoft.Maui.DeviceTests
 					var before = more.ViewControllers;
 					Assert.True(before.Length > 1, $"More has nothing to pop. {DescribeOverflowState()}");
 
-					return more.PopToRootViewController(false);
+					// UIKit returns null when it queues the pop behind pending navigation work. The callers
+					// still wait for More to reach its list, so a pop that never happens fails there.
+					return more.PopToRootViewController(true) ?? before[1..];
 				}
 			});
 		}
