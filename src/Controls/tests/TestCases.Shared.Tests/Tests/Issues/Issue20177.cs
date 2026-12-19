@@ -1,5 +1,4 @@
-﻿#if TEST_FAILS_ON_CATALYST && TEST_FAILS_ON_IOS // Secondary ToolBar still not supported for Shell page of iOS and Catalyst Issue Link: https://github.com/dotnet/maui/issues/30674
-using NUnit.Framework;
+﻿using NUnit.Framework;
 using UITest.Appium;
 using UITest.Core;
 
@@ -16,7 +15,7 @@ internal class Issue20177 : _IssuesUITest
 	{
 		App.WaitForMoreButton();
 		App.TapMoreButton();
-		VerifyScreenshot();
+		// The iOS overflow menu animates open; retry until the settled menu matches the baseline.
+		VerifyScreenshot(retryTimeout: TimeSpan.FromSeconds(2));
 	}
 }
-#endif
