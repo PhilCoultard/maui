@@ -92,19 +92,28 @@ public class ScrollView_DynamicFlexWithChildrenFeatureTests : _GalleryUITest
 		App.WaitForElement("ColumnButton");
 		App.Tap("ColumnButton");
 		App.WaitForElement("AddButton");
+		var initialThirdLabel = App.WaitForElement("Label 3").GetRect();
 
 		for (int i = 0; i < 8; i++)
 		{
 			App.Tap("AddButton");
 		}
 
+		App.WaitForElement("Label 4");
+		// The viewport is capped; check that the new child extends the rendered column.
+		Assert.That(() => App.FindElement("Label 4").GetRect().Y - App.FindElement("Label 3").GetRect().Bottom,
+			Is.GreaterThanOrEqualTo(0).After(2000, 100));
+		Assert.That(App.FindElement("Label 4").GetRect().X, Is.EqualTo(App.FindElement("Label 3").GetRect().X));
 		App.WaitForElement("RemoveButton");
 
 		for (int i = 0; i < 8; i++)
 		{
 			App.Tap("RemoveButton");
 		}
-		VerifyScreenshot(tolerance: 0.5, retryTimeout: TimeSpan.FromSeconds(2));
+
+		App.WaitForNoElement("Label 4");
+		Assert.That(() => App.FindElement("Label 3").GetRect(),
+			Is.EqualTo(initialThirdLabel).After(2000, 100));
 	}
 #endif
 }
