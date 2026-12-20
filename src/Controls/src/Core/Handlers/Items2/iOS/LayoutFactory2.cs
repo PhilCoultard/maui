@@ -601,20 +601,6 @@ internal static class LayoutFactory2
 			}
 		}
 
-		public override void InvalidateLayout(UICollectionViewLayoutInvalidationContext context)
-		{
-			var listener = (CollectionView as MauiCollectionView)?.LayoutInvalidationListener;
-			listener?.LayoutInvalidating();
-			try
-			{
-				base.InvalidateLayout(context);
-			}
-			finally
-			{
-				listener?.LayoutInvalidated();
-			}
-		}
-
 		public override bool ShouldInvalidateLayoutForBoundsChange(CGRect newBounds)
 		{
 			if (newBounds.Size.IsCloseTo(_currentSize))
