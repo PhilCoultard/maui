@@ -5,6 +5,8 @@ public class Issue8305 : TestShell
 {
 	protected override void Init()
 	{
+		var header = new Label { Text = "Shell Badge Test", AutomationId = "HeaderLabel", FontSize = 24 };
+		var actions = "";
 		var tab1Content = new ContentPage
 		{
 			Content = new VerticalStackLayout
@@ -13,18 +15,14 @@ public class Issue8305 : TestShell
 				Spacing = 10,
 				Children =
 				{
-					new Label
-					{
-						Text = "Shell Badge Test",
-						AutomationId = "HeaderLabel",
-						FontSize = 24
-					},
+					header,
 					new Button
 					{
 						Text = "Set Tab2 Badge to 5",
 						AutomationId = "SetBadgeButton",
 						Command = new Command(() =>
 						{
+							actions += "set,";
 							Items[0].Items[1].BadgeText = "5";
 							Items[0].Items[1].BadgeColor = Colors.Red;
 						})
@@ -35,8 +33,21 @@ public class Issue8305 : TestShell
 						AutomationId = "SetTextBadgeButton",
 						Command = new Command(() =>
 						{
+#if WINDOWS
+							var nav = (Microsoft.UI.Xaml.Controls.NavigationView)CurrentItem.Handler.PlatformView;
+							var items = Descendants(nav).OfType<Microsoft.UI.Xaml.Controls.NavigationViewItem>();
+							var model = Items[0].Items[1];
+							header.Text = $"Actions={actions}; managed={model.BadgeText ?? "null"} | " + string.Join(" | ", items.Where(item => item.Content is string).Select(item =>
+							{
+								var badge = item.InfoBadge;
+								var value = badge?.GetBindingExpression(Microsoft.UI.Xaml.Controls.InfoBadge.ValueProperty)?.ParentBinding.Source;
+								var visibility = badge?.GetBindingExpression(Microsoft.UI.Xaml.UIElement.VisibilityProperty)?.ParentBinding.Source;
+								return $"{item.Content}: loaded={item.IsLoaded} native={badge?.Value}/{badge?.Visibility} source={value}/{visibility}";
+							}));
+#else
 							Items[0].Items[1].BadgeText = "New";
 							Items[0].Items[1].BadgeColor = Colors.Blue;
+#endif
 						})
 					},
 					new Button
@@ -45,6 +56,7 @@ public class Issue8305 : TestShell
 						AutomationId = "ClearBadgeButton",
 						Command = new Command(() =>
 						{
+							actions += "clear,";
 							Items[0].Items[1].BadgeText = null;
 							Items[0].Items[1].BadgeColor = null;
 						})
@@ -84,4 +96,17 @@ public class Issue8305 : TestShell
 		tabBar.Items.Add(tab3);
 		Items.Add(tabBar);
 	}
+
+#if WINDOWS
+	static IEnumerable<Microsoft.UI.Xaml.DependencyObject> Descendants(Microsoft.UI.Xaml.DependencyObject parent)
+	{
+		for (int i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+		{
+			var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
+			yield return child;
+			foreach (var descendant in Descendants(child))
+				yield return descendant;
+		}
+	}
+#endif
 }
