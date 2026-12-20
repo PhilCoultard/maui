@@ -212,6 +212,31 @@ $$"""
 	}
 
 	[Theory]
+	[InlineData("FontSize", "12", "Large", "MAUIX2025")]
+	[InlineData("HorizontalOptions", "Fill", "FillAndExpand", "MAUIX2031")]
+	public void RuntimeOnPlatformLiteralUsesDestinationConverter(string property, string fallback, string retiredValue, string diagnosticId)
+	{
+		var xaml = $$$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.TestPage">
+				<VerticalStackLayout>
+					<Label {{{property}}}="{OnPlatform Default={{{fallback}}}, WinUI={{{retiredValue}}}}"
+					       Text="{OnPlatform Default=Ready, WinUI={{{retiredValue}}}}" />
+					<Label {{{property}}}="{OnPlatform Default={{{fallback}}}, WinUI={{{retiredValue}}}, Converter={StaticResource customConverter}}" />
+				</VerticalStackLayout>
+			</ContentPage>
+			""";
+
+		var (result, _) = RunGenerator(xaml, DefaultCodeBehind, targetFramework: "net12.0-windows10.0.19041.0");
+
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == diagnosticId);
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Contains(retiredValue, diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Equal(4, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
+	}
+
+	[Theory]
 	[InlineData("StartAndExpand")]
 	[InlineData("CenterAndExpand")]
 	[InlineData("EndAndExpand")]

@@ -41,10 +41,9 @@ class LayoutOptionsConverter : ISGTypeConverter
 				return layoutOption;
 			}
 
-			if (value.EndsWith("AndExpand", StringComparison.OrdinalIgnoreCase)
-				&& layoutOptionsMap.ContainsKey(value.Substring(0, value.Length - "AndExpand".Length)))
+			if (GetRetiredName(value) is not null)
 			{
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.UnsupportedLayoutOptionsExpansion, LocationHelpers.LocationCreate(context.ProjectItem?.RelativePath ?? string.Empty, xmlLineInfo, value), value));
+				ReportRetiredName(context, xmlLineInfo, value);
 				return "default";
 			}
 		}
@@ -52,4 +51,21 @@ class LayoutOptionsConverter : ISGTypeConverter
 		context.ReportConversionFailed(xmlLineInfo, value, Descriptors.LayoutOptionsConversionFailed);
 		return "default";
 	}
+
+	internal static string? GetRetiredName(string value)
+	{
+		const string prefix = "LayoutOptions.";
+		if (value.StartsWith(prefix, StringComparison.Ordinal))
+			value = value.Substring(prefix.Length);
+
+		return value.Equals("StartAndExpand", StringComparison.OrdinalIgnoreCase)
+			|| value.Equals("CenterAndExpand", StringComparison.OrdinalIgnoreCase)
+			|| value.Equals("EndAndExpand", StringComparison.OrdinalIgnoreCase)
+			|| value.Equals("FillAndExpand", StringComparison.OrdinalIgnoreCase)
+			? value : null;
+	}
+
+	internal static void ReportRetiredName(SourceGenContext context, IXmlLineInfo lineInfo, string value)
+		=> context.ReportDiagnostic(Diagnostic.Create(Descriptors.UnsupportedLayoutOptionsExpansion,
+			LocationHelpers.LocationCreate(context.ProjectItem?.RelativePath ?? string.Empty, lineInfo, value), value));
 }

@@ -26,15 +26,23 @@ class FontSizeConverter : ISGTypeConverter
 			if (double.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out double size))
 				return $"{FormatInvariant(size, quoted: true)}D";
 
-			if (s_namedSizes.FirstOrDefault(n => string.Equals(n, value, StringComparison.OrdinalIgnoreCase)) is string namedSize)
+			if (GetRetiredName(value) is string namedSize)
 			{
-				var location = xmlLineInfo.LineNumber > 0 ? LocationCreate(context.ProjectItem?.RelativePath ?? string.Empty, xmlLineInfo, value) : null;
-				context.ReportDiagnostic(Diagnostic.Create(Descriptors.ObsoleteFontSize, location, namedSize));
+				ReportRetiredName(context, xmlLineInfo, value, namedSize);
 				return "default";
 			}
 		}
 
 		context.ReportConversionFailed(xmlLineInfo, value, toType, Descriptors.ConversionFailed);
 		return "default";
+	}
+
+	internal static string? GetRetiredName(string value)
+		=> s_namedSizes.FirstOrDefault(n => string.Equals(n, value, StringComparison.OrdinalIgnoreCase));
+
+	internal static void ReportRetiredName(SourceGenContext context, IXmlLineInfo lineInfo, string value, string namedSize)
+	{
+		var location = lineInfo.LineNumber > 0 ? LocationCreate(context.ProjectItem?.RelativePath ?? string.Empty, lineInfo, value) : null;
+		context.ReportDiagnostic(Diagnostic.Create(Descriptors.ObsoleteFontSize, location, namedSize));
 	}
 }
