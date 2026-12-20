@@ -130,6 +130,35 @@ namespace Microsoft.Maui.DeviceTests
 		});
 
 		[Fact]
+		public Task RecycledSwitchCellClearsPreviousOwnersAccessibility() => InvokeOnMainThreadAsync(() =>
+		{
+			using var table = new UITableView();
+			var previous = new SwitchCell { TableView = table, Parent = new ContentPage() };
+			var previousRenderer = new SwitchCellRenderer();
+			previousRenderer.SetVirtualView(previous);
+			using var nativeCell = previousRenderer.PlatformView;
+
+			AutomationProperties.SetIsInAccessibleTree(previous, true);
+			SemanticProperties.SetDescription(previous, "Previous label");
+			SemanticProperties.SetHint(previous, "Previous hint");
+			Assert.True(nativeCell.IsAccessibilityElement);
+			Assert.Equal("Previous label", nativeCell.AccessibilityLabel);
+			Assert.Equal("Previous hint", nativeCell.AccessibilityHint);
+
+			var current = new SwitchCell { TableView = table, ReusableCell = nativeCell, Parent = new ContentPage() };
+			var currentRenderer = new SwitchCellRenderer();
+			currentRenderer.SetVirtualView(current);
+
+			Assert.Same(nativeCell, currentRenderer.PlatformView);
+			Assert.False(nativeCell.IsAccessibilityElement);
+			Assert.Null(nativeCell.AccessibilityLabel);
+			Assert.Null(nativeCell.AccessibilityHint);
+
+			previousRenderer.DisconnectHandler();
+			currentRenderer.DisconnectHandler();
+		});
+
+		[Fact]
 		public Task AttachedViewCellUpdatesAndClearsSemanticProperties() => InvokeOnMainThreadAsync(() =>
 		{
 			using var table = new UITableView();
