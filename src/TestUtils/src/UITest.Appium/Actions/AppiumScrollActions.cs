@@ -10,9 +10,7 @@ namespace UITest.Appium
 	{
 		Auto,
 		Gesture,
-		Programmatically,
-		// Use a pointer drag even on platforms that normally scroll with a wheel.
-		Drag
+		Programmatically
 	}
 
 	public class AppiumScrollActions : ICommandExecutionGroup
@@ -329,19 +327,35 @@ namespace UITest.Appium
 			int swipeSpeed,
 			string? elementId)
 		{
+			if (_appiumApp.UsesWinCore)
+			{
+				// A mouse drag doesn't pan standard WinUI scroll viewers.
+				ScrollWinCoreWheel(driver, startX, startY, startX - endX, startY - endY);
+				return;
+			}
 
-			var pointerKind = PointerKind.Touch;
-			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(pointerKind);
+			var (touchDevice, button) = AppiumTouchActions.CreateSinglePointer(_appiumApp);
 			var scrollSequence = new ActionSequence(touchDevice, 0);
 			scrollSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, startX, startY, TimeSpan.FromMilliseconds(2)));
-			scrollSequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
+			scrollSequence.AddAction(touchDevice.CreatePointerDown(button));
 			scrollSequence.AddAction(touchDevice.CreatePause(TimeSpan.FromMilliseconds(Math.Max(ScrollTouchDownTime, 2))));
 
 			var moveDuration = TimeSpan.FromMilliseconds(Math.Max(2, strategy != ScrollStrategy.Programmatically ? swipeSpeed : ProgrammaticallyScrollTime));
 			scrollSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, endX, endY, moveDuration));
 
-			scrollSequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			scrollSequence.AddAction(touchDevice.CreatePointerUp(button));
 			driver.PerformActions([scrollSequence]);
+		}
+
+		internal static void ScrollWinCoreWheel(AppiumDriver driver, int x, int y, int deltaX, int deltaY)
+		{
+			// WinCore forwards wheel deltas to Win32 (120 units per detent).
+			const int wheelDelta = 120;
+			static int ToWheelDelta(int distance) =>
+				Math.Sign(distance) * Math.Max(1, (int)Math.Round(Math.Abs(distance) / (double)wheelDelta)) * wheelDelta;
+
+			var origin = new WheelInputDevice.ScrollOrigin { Viewport = true, XOffset = x, YOffset = y };
+			new Actions(driver).ScrollFromOrigin(origin, ToWheelDelta(deltaX), ToWheelDelta(deltaY)).Perform();
 		}
 	}
 }

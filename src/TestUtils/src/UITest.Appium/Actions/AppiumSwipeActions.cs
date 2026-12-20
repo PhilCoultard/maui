@@ -91,12 +91,12 @@ namespace UITest.Appium
 			int endX = (int)(position.X + (size.Width * swipePercentage));
 			int endY = startY;
 
-			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+			var (touchDevice, button) = AppiumTouchActions.CreateSinglePointer(_app);
 			var swipeSequence = new ActionSequence(touchDevice, 0);
 			swipeSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, startX, startY, TimeSpan.Zero));
-			swipeSequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
+			swipeSequence.AddAction(touchDevice.CreatePointerDown(button));
 			swipeSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, endX, endY, TimeSpan.FromMilliseconds(swipeSpeed)));
-			swipeSequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			swipeSequence.AddAction(touchDevice.CreatePointerUp(button));
 			driver.PerformActions([swipeSequence]);
 		}
 
@@ -111,12 +111,12 @@ namespace UITest.Appium
 			int endX = (int)(position.X + (size.Width * 0.05));
 			int endY = startY;
 
-			OpenQA.Selenium.Appium.Interactions.PointerInputDevice touchDevice = new OpenQA.Selenium.Appium.Interactions.PointerInputDevice(PointerKind.Touch);
+			var (touchDevice, button) = AppiumTouchActions.CreateSinglePointer(_app);
 			var swipeSequence = new ActionSequence(touchDevice, 0);
 			swipeSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, startX, startY, TimeSpan.Zero));
-			swipeSequence.AddAction(touchDevice.CreatePointerDown(PointerButton.TouchContact));
+			swipeSequence.AddAction(touchDevice.CreatePointerDown(button));
 			swipeSequence.AddAction(touchDevice.CreatePointerMove(CoordinateOrigin.Viewport, endX, endY, TimeSpan.FromMilliseconds(swipeSpeed)));
-			swipeSequence.AddAction(touchDevice.CreatePointerUp(PointerButton.TouchContact));
+			swipeSequence.AddAction(touchDevice.CreatePointerUp(button));
 			driver.PerformActions([swipeSequence]);
 		}
 	}
