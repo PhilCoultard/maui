@@ -129,12 +129,16 @@ namespace Microsoft.Maui.DeviceTests
 			currentRenderer.DisconnectHandler();
 		});
 
-		[Fact]
-		public Task RecycledSwitchCellClearsPreviousOwnersAccessibility() => InvokeOnMainThreadAsync(() =>
+		[Theory]
+		[InlineData(false)]
+		[InlineData(true)]
+		public Task RecycledEditableCellClearsPreviousOwnersAccessibility(bool entryCell) => InvokeOnMainThreadAsync(() =>
 		{
 			using var table = new UITableView();
-			var previous = new SwitchCell { TableView = table, Parent = new ContentPage() };
-			var previousRenderer = new SwitchCellRenderer();
+			Cell previous = entryCell ? new EntryCell() : new SwitchCell();
+			previous.TableView = table;
+			previous.Parent = new ContentPage();
+			CellRenderer previousRenderer = entryCell ? new EntryCellRenderer() : new SwitchCellRenderer();
 			previousRenderer.SetVirtualView(previous);
 			using var nativeCell = previousRenderer.PlatformView;
 
@@ -145,8 +149,11 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.Equal("Previous label", nativeCell.AccessibilityLabel);
 			Assert.Equal("Previous hint", nativeCell.AccessibilityHint);
 
-			var current = new SwitchCell { TableView = table, ReusableCell = nativeCell, Parent = new ContentPage() };
-			var currentRenderer = new SwitchCellRenderer();
+			Cell current = entryCell ? new EntryCell() : new SwitchCell();
+			current.TableView = table;
+			current.ReusableCell = nativeCell;
+			current.Parent = new ContentPage();
+			CellRenderer currentRenderer = entryCell ? new EntryCellRenderer() : new SwitchCellRenderer();
 			currentRenderer.SetVirtualView(current);
 
 			Assert.Same(nativeCell, currentRenderer.PlatformView);
