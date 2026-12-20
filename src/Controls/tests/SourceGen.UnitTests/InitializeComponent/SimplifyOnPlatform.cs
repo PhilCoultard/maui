@@ -8,6 +8,40 @@ namespace Microsoft.Maui.Controls.SourceGen.UnitTests;
 public class SimplifyOnPlatform : SourceGenXamlInitializeComponentTestBase
 {
 	[Theory]
+	[InlineData("net12.0-android", "Android")]
+	[InlineData("net12.0-ios", "iOS")]
+	public void PlatformLiteralUsesDestinationConverterInPrunedView(string targetFramework, string platform)
+	{
+		var xaml = $$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.TestPage">
+				<OnPlatform x:TypeArguments="View">
+					<On Platform="Android"><Label FontSize="12" /></On>
+					<On Platform="iOS">
+						<Label FontSize="{OnPlatform Default=12, {{platform}}=Large}"
+						       Text="{OnPlatform Default=Ready, {{platform}}=Large}" />
+					</On>
+				</OnPlatform>
+			</ContentPage>
+			""";
+
+		const string code = """
+			using Microsoft.Maui.Controls;
+			using Microsoft.Maui.Controls.Xaml;
+
+			namespace Test;
+
+			[XamlProcessing(XamlInflator.SourceGen)]
+			public partial class TestPage : ContentPage { }
+			""";
+
+		var (result, _) = RunGenerator(xaml, code, targetFramework: targetFramework);
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2025");
+		Assert.Equal(6, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
+	}
+
+	[Theory]
 	[InlineData("net12.0-android", "25")]
 	[InlineData("net12.0-ios", "25")]
 	[InlineData("net12.0-android", "{OnPlatform iOS=25}")]

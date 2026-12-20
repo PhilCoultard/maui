@@ -11,8 +11,8 @@ static class OnPlatformLiteralValidation
 	internal static void SimplifyAndValidate(RootNode root, SourceGenContext context)
 	{
 		var simplifier = XmlTypeExtensions.CreateOnPlatformSimplifier(context.ProjectItem.TargetFramework, context.Compilation, context.XmlnsCache, context.TypeCache);
-		Dictionary<ValueNode, (ElementNode Owner, XmlName Property, string Text)>? prunedLiterals = null;
-		if (simplifier.Target is not null)
+		Dictionary<ValueNode, (ElementNode Owner, XmlName Property, BaseNode PropertyValue, string Text)>? prunedLiterals = null;
+		if (simplifier.Target is string platform)
 		{
 			// Runtime inflation can construct views that SourceGen prunes. Save the original
 			// destination of candidate literals before the simplifier changes the tree.
@@ -20,8 +20,17 @@ static class OnPlatformLiteralValidation
 			{
 				if (node is ValueNode { Value: string text } literal && parent is ElementNode owner
 					&& IsRetiredLiteral(text.Trim()) && node.TryGetPropertyName(owner, out var property))
-					(prunedLiterals ??= [])[literal] = (owner, property, text.Trim());
-			}), null);
+					(prunedLiterals ??= [])[literal] = (owner, property, literal, text.Trim());
+				else if (node is ElementNode extension && IsOnPlatformExtension(extension, context)
+					&& !extension.Properties.TryGetValue("Converter", out _)
+					&& SimplifyOnPlatformVisitor.GetOnPlatformExtensionValue(extension, platform) is ValueNode { Value: string selectedText } selected
+					&& IsRetiredLiteral(selectedText.Trim())
+					&& parent is ElementNode destination && extension.TryGetPropertyName(destination, out var destinationProperty))
+				{
+					// Replace the object-typed extension slot recorded for this literal with the real destination.
+					(prunedLiterals ??= [])[selected] = (destination, destinationProperty, extension, selectedText.Trim());
+				}
+			}, TreeVisitingMode.BottomUp), null);
 			root.Accept(simplifier, null);
 		}
 
@@ -56,7 +65,7 @@ static class OnPlatformLiteralValidation
 		if (prunedLiterals is not null)
 		{
 			foreach (var entry in prunedLiterals)
-				Validate(entry.Key, entry.Value.Text, entry.Value.Owner, entry.Value.Property, entry.Key, context);
+				Validate(entry.Key, entry.Value.Text, entry.Value.Owner, entry.Value.Property, entry.Value.PropertyValue, context);
 		}
 	}
 
