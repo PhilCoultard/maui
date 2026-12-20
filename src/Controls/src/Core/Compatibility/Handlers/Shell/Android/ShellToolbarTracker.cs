@@ -57,7 +57,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		bool _disposed;
 		DrawerLayout _drawerLayout;
 		ActionBarDrawerToggle _drawerToggle;
-		Task _drawerToggleInitializationTask;
 		FlyoutBehavior _flyoutBehavior = FlyoutBehavior.Flyout;
 		Page _page;
 		SearchHandler _searchHandler;
@@ -450,13 +449,13 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				{
 					ToolbarNavigationClickListener = this,
 				};
-				_drawerToggleInitializationTask = InitializeDrawerToggleAsync(context, drawerLayout);
+				if (!_disposed)
+				{
+					_drawerToggle.DrawerSlideAnimationEnabled = false;
+					drawerLayout.AddDrawerListener(_drawerToggle);
+				}
 			}
 
-			if (_drawerToggleInitializationTask is not null)
-				await _drawerToggleInitializationTask;
-
-			// Fragment or page might have changed while we were awaiting initialization.
 			if (_disposed ||
 				registrationGeneration != _navigationRegistrationGeneration ||
 				!ReferenceEquals(Page, page))
@@ -606,20 +605,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 				registrationGeneration);
 		}
 
-		async Task InitializeDrawerToggleAsync(Context context, DrawerLayout drawerLayout)
-		{
-			// TODO: Obsolete and Remove `UpdateDrawerArrowFromFlyoutIcon`
-			// Its original purpose was to set the icon from the FlyoutIcon which is now handled by GetFlyoutIcon below.
-			// See: https://github.com/xamarin/Xamarin.Forms/pull/6762
-			await UpdateDrawerArrowFromFlyoutIcon(context, _drawerToggle);
-
-			if (_disposed)
-				return;
-
-			_drawerToggle.DrawerSlideAnimationEnabled = false;
-			drawerLayout.AddDrawerListener(_drawerToggle);
-		}
-
 		void RegisterNavigationButton(
 			AToolbar toolbar,
 			Page page,
@@ -758,11 +743,6 @@ namespace Microsoft.Maui.Controls.Platform.Compatibility
 		}
 
 		protected virtual Task UpdateDrawerArrowFromBackButtonBehavior(Context context, AToolbar toolbar, DrawerLayout drawerLayout, BackButtonBehavior backButtonHandler)
-		{
-			return Task.CompletedTask;
-		}
-
-		protected virtual Task UpdateDrawerArrowFromFlyoutIcon(Context context, ActionBarDrawerToggle actionBarDrawerToggle)
 		{
 			return Task.CompletedTask;
 		}

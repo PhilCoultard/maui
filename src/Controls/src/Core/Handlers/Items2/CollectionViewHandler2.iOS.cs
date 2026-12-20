@@ -76,6 +76,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 			[SelectableItemsView.SelectedItemProperty.PropertyName] = MapSelectedItem,
 			[SelectableItemsView.SelectedItemsProperty.PropertyName] = MapSelectedItems,
 			[SelectableItemsView.SelectionModeProperty.PropertyName] = MapSelectionMode,
+			[SelectableItemsView.IsItemTapEnabledMapperKey] = MapIsItemTapEnabled,
 			[StructuredItemsView.HeaderTemplateProperty.PropertyName] = MapHeaderTemplate,
 			[StructuredItemsView.FooterTemplateProperty.PropertyName] = MapFooterTemplate,
 			[StructuredItemsView.HeaderProperty.PropertyName] = MapHeaderTemplate,
@@ -88,11 +89,15 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		};
 	}
 
-	public partial class CollectionViewHandler2 : ItemsViewHandler2<ReorderableItemsView>, IScrollToEdgeHandler
+	public partial class CollectionViewHandler2 : ItemsViewHandler2<ReorderableItemsView>, IScrollToEdgeHandler, IGroupHeaderScrollHandler
 	{
 		// Reorderable
 		protected override ItemsViewController2<ReorderableItemsView> CreateController(ReorderableItemsView itemsView, UICollectionViewLayout layout)
 			 => new ReorderableItemsViewController2<ReorderableItemsView>(itemsView, layout);
+
+		bool IGroupHeaderScrollHandler.TryScrollToGroupHeader(int? groupIndex, object group, bool animate)
+			=> Controller is GroupableItemsViewController2<ReorderableItemsView> controller &&
+			 controller.TryScrollToGroupHeader(groupIndex, group, animate);
 
 		public static void MapCanReorderItems(CollectionViewHandler2 handler, ReorderableItemsView itemsView)
 		{
@@ -165,6 +170,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 		public static void MapSelectionMode(CollectionViewHandler2 handler, SelectableItemsView itemsView)
 		{
 			(handler.Controller as SelectableItemsViewController2<ReorderableItemsView>)?.UpdateSelectionMode();
+		}
+
+		internal static void MapIsItemTapEnabled(CollectionViewHandler2 handler, SelectableItemsView itemsView)
+		{
+			(handler.Controller as SelectableItemsViewController2<ReorderableItemsView>)?.UpdateItemTapEnabled();
 		}
 
 
@@ -283,6 +293,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 
 		protected override void DisconnectHandler(UIView platformView)
 		{
+			(Controller as SelectableItemsViewController2<ReorderableItemsView>)?.DisconnectItemTaps();
+			(Controller as GroupableItemsViewController2<ReorderableItemsView>)?.CancelGroupHeaderScroll();
 			base.DisconnectHandler(platformView);
 			_layoutPropertyCache?.Clear();
 			_layoutPropertyCache = null;

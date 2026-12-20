@@ -51,3 +51,5 @@ MAUIX2030 | XamlInflation | Warning | EventTriggerReflectionFallback
 MAUIX2031 | XamlInflation | Error | UnsupportedLayoutOptionsExpansion
 MAUI1200 | QueryProperty | Error | QueryPropertyRequiresReflection
 MAUI1201 | QueryProperty | Warning | QueryPropertyConflictsWithIQueryAttributable
+MAUIG1050 | CssParsing | Warning | CssFailsAtRuntime
+MAUIG1051 | CssParsing | Info | CssIgnored

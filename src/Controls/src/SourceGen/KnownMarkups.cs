@@ -47,8 +47,7 @@ internal class KnownMarkups
 
 		if (IsNullOrEmpty(member) || !member!.Contains("."))
 		{
-			//FIXME
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null));
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, markupNode, member ?? string.Empty), "Syntax for x:Static is [Member=][prefix:]typeName.staticMemberName"));
 			value = string.Empty;
 			return false;
 		}
@@ -97,8 +96,7 @@ internal class KnownMarkups
 				return true;
 			}
 
-			//FIXME
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null, $"Type not found {typename}"));
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, markupNode, member), $"x:Static: type '{typename}' not found"));
 			value = string.Empty;
 			return false;
 		}
@@ -109,8 +107,7 @@ internal class KnownMarkups
 		//TODO handle enums, or contstants
 		if (field == null && property == null)
 		{
-			//FIXME
-			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, null, "Member not found"));
+			context.ReportDiagnostic(Diagnostic.Create(Descriptors.XamlParserError, LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, markupNode, member), $"x:Static: static field or property '{typeSymbol!.ToFQDisplayString()}.{membername}' not found"));
 			value = string.Empty;
 			return false;
 		}
@@ -369,9 +366,35 @@ internal class KnownMarkups
 
 		if (styleNode != null)
 		{
+			var styleContent = (styleNode as ValueNode)!.Value as string ?? "";
+			if (context.ProjectItem.EnhancedCss && Css.CssCodeGenerator.CanEmitCompiledEnhancedCss(context.Compilation))
+			{
+				var enhanced = Css.CssParser.ParseEnhanced(styleContent, context.SourceProductionContext.CancellationToken);
+				foreach (var diagnostic in enhanced.Diagnostics)
+					context.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind),
+						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)styleNode, ""), diagnostic.Message));
+				value = Css.CssCodeGenerator.CanGuardCompiledEnhancedCss(context.Compilation)
+					? Css.CssCodeGenerator.EmitCreateCompiledEnhanced(enhanced.Sheet, styleContent)
+					: $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString({Css.CssCodeGenerator.Literal(styleContent)})";
+				return true;
+			}
+
+			if (Css.CssCodeGenerator.CanEmitCompiledCss(context.Compilation))
+			{
+				var result = Css.CssParser.Parse(styleContent);
+				foreach (var diagnostic in Css.CssParser.WithEnhancedCssHint(result.Diagnostics, styleContent, context.SourceProductionContext.CancellationToken))
+					context.ReportDiagnostic(Diagnostic.Create(Css.CssDiagnostics.GetDescriptor(diagnostic.Kind),
+						LocationHelpers.LocationCreate(context.ProjectItem.RelativePath!, (IXmlLineInfo)styleNode, ""), diagnostic.Message));
+
+				if (result.Rules != null && (!result.RequiresCssEnabled || Css.CssCodeGenerator.CanGuardCompiledCss(context.Compilation)))
+				{
+					value = Css.CssCodeGenerator.EmitCreateCompiled(result.Rules, result.RequiresCssEnabled);
+					return true;
+				}
+			}
+
 			// Escape quotes for verbatim string literal (@"") by doubling them
-			var styleContent = ((styleNode as ValueNode)!.Value as string)?.Replace("\"", "\"\"") ?? "";
-			value = $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString(@\"{styleContent}\")";
+			value = $"global::Microsoft.Maui.Controls.StyleSheets.StyleSheet.FromString(@\"{styleContent.Replace("\"", "\"\"")}\")";
 			return true;
 		}
 		else // sourceNode != null
@@ -622,7 +645,8 @@ internal class KnownMarkups
 
 			if (dataTypeSymbol is not null)
 			{
-				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, GetBindingPath(markupNode), extVariable, context)
+				var path = GetBindingPath(markupNode);
+				var compiledBindingMarkup = new CompiledBindingMarkup(markupNode, path, extVariable, context)
 				{
 					ReferencedBindingContextType = xRefBindingContextType,
 					InlinedValues = inlinedValues,
@@ -643,9 +667,9 @@ internal class KnownMarkups
 				//   on the declared AncestorType doesn't prove the binding is broken. Also suppress
 				//   when the AncestorType itself failed to resolve (ancestorTypeSymbol == null), since
 				//   no type inference was possible.
-				// - x:Reference bindings: always suppress — they were never compiled before.
+				// - x:Reference bindings: emit only for a missing direct property on a known sealed type.
 				if (propertyNotFoundDiagnostic is not null
-					&& xRefSourceType is null
+					&& (xRefSourceType is null || IsMissingDirectXReferenceProperty(markupNode, xRefSourceType, path, context))
 					&& (!isRelativeSourceType || (ancestorTypeSymbol is not null && ancestorTypeSymbol.IsSealed)))
 				{
 					context.ReportDiagnostic(propertyNotFoundDiagnostic);
@@ -824,6 +848,23 @@ internal class KnownMarkups
 			}
 
 			return false;
+		}
+
+		static bool IsMissingDirectXReferenceProperty(ElementNode binding, ITypeSymbol sourceType, string path, SourceGenContext context)
+		{
+			var propertyName = path.Trim();
+			if (!sourceType.IsSealed
+				|| !sourceType.Locations.Any(static location => location.IsInMetadata)
+				|| !SyntaxFacts.IsValidIdentifier(propertyName)
+				|| !TryGetMarkupProperty(binding, "Source", out var sourceNode)
+				|| sourceNode is not ElementNode { XmlType.NamespaceUri: XamlParser.X2006Uri or XamlParser.X2009Uri })
+				return false;
+
+			// Runtime binding can use custom reflection; a write-only property can also be valid.
+			var reflectableType = context.Compilation.GetTypeByMetadataName("System.Reflection.IReflectableType");
+			return reflectableType is not null
+				&& !sourceType.Implements(reflectableType)
+				&& !sourceType.GetAllProperties(propertyName, context).Any();
 		}
 
 		// When Source={x:Reference Name} is set on a binding, resolves the referenced element's type
@@ -1191,9 +1232,9 @@ internal class KnownMarkups
 	/// <c>AppThemeBindingExtension</c> instance would never be read and needn't be created.
 	/// </summary>
 	/// <remarks>
-	/// Only <c>{StaticResource}</c> with a literal key and <c>{x:Null}</c> values qualify: neither runs user
-	/// code that could observe the extension as its service target, and neither is a value that a type
-	/// converter or an expression evaluates. Every other value keeps the extension.
+	/// Only <c>{StaticResource}</c> with a literal key, <c>{x:Null}</c>, and literals converted
+	/// entirely at build time qualify. Keep the extension if any value could run user code that
+	/// observes it as its service target.
 	/// The extension isn't an <c>IResourcesProvider</c> or a <c>ResourceDictionary</c>, so dropping it
 	/// from a nested <c>{StaticResource}</c>'s parent objects doesn't change the lookup. That slot is
 	/// passed as <c>null</c>, so <c>ResourceDictionaryDiagnostics.StaticResourceResolved</c> reports a
@@ -1209,25 +1250,30 @@ internal class KnownMarkups
 			|| node.CollectionItems.Count > 1)
 			return false;
 
+		(ITypeSymbol type, ITypeSymbol? converter)? literalTarget = null;
 		var hasValue = false;
 		foreach (var property in node.Properties)
 		{
 			if (!string.IsNullOrEmpty(property.Key.NamespaceURI)
 				|| property.Key.LocalName is not ("Light" or "Dark" or "Default")
-				|| !IsResourceOrNull(property.Value))
+				|| !CanElideValue(property.Value))
 				return false;
 			hasValue = true;
 		}
 		if (node.CollectionItems.Count == 1)
 		{
-			if (!IsResourceOrNull(node.CollectionItems[0]))
+			if (!CanElideValue(node.CollectionItems[0]))
 				return false;
 			hasValue = true;
 		}
 		return hasValue;
 
-		bool IsResourceOrNull(INode value)
+		bool CanElideValue(INode value)
 		{
+			if (value is ValueNode { Value: string literal })
+				return (literalTarget ??= GetAppThemeBindingLiteralTarget(node, context)) is { } target
+					&& NodeSGExtensions.CanCompileLiteral(literal, target.type, target.converter, context);
+
 			if (value is not ElementNode element
 				|| !element.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var valueType)
 				|| valueType is null)
@@ -1236,6 +1282,65 @@ internal class KnownMarkups
 				return element.Properties.Count == 0 && element.CollectionItems.Count == 0;
 			return TryGetDeferredStaticResourceExtension(element, valueType, context, out _);
 		}
+	}
+
+	static (ITypeSymbol type, ITypeSymbol? converter)? GetAppThemeBindingLiteralTarget(ElementNode node, SourceGenContext context)
+	{
+		if (node.Parent is not ElementNode parent)
+			return null;
+
+		// Values are created bottom-up, so the parent local usually isn't available yet.
+		// A factory can return a different type, whose property may have a custom converter.
+		ITypeSymbol parentType;
+		if (context.Variables.TryGetValue(parent, out var parentVar))
+			parentType = parentVar.Type;
+		else if (parent is RootNode)
+			parentType = context.RootType;
+		else
+		{
+			if (parent.Properties.ContainsKey(XmlName.xFactoryMethod)
+				|| !parent.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var declaredType)
+				|| declaredType is null)
+				return null;
+			parentType = declaredType;
+		}
+
+		// Don't infer a target from the declaration of a markup extension or other value provider.
+		var isSetter = parentType.Equals(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Setter"), SymbolEqualityComparer.Default);
+		if (!isSetter
+			&& (!parentType.InheritsFrom(context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.BindableObject")!, context)
+				|| parentType.IsValueProvider(context, out _, out _, out _, out _)))
+			return null;
+
+		var (bindableProperty, propertyType) = GetAppThemeBindingTarget(node, parentType, context);
+		if (bindableProperty is not null)
+			return bindableProperty.GetBPTypeAndConverter(context);
+
+		// If the setter target isn't known yet, Setter.Value's object type says nothing about its converter.
+		return !isSetter && propertyType is not null ? (propertyType, NodeSGExtensions.GetTypeConverter(propertyType)) : null;
+	}
+
+	static (IFieldSymbol? bindableProperty, ITypeSymbol? propertyType) GetAppThemeBindingTarget(
+		ElementNode node, ITypeSymbol parentType, SourceGenContext context, IXmlLineInfo? lineInfo = null)
+	{
+		if (!node.TryGetPropertyName(node.Parent, out var propertyName))
+			return default;
+
+		var localName = propertyName.LocalName;
+		IFieldSymbol? bindableProperty;
+		if (node.Parent is ElementNode setter && setter.XmlType.IsOfAnyType("Setter")
+			&& localName == "Value"
+			&& setter.Properties.TryGetValue("Property", out var setterPropertyNode)
+			&& setterPropertyNode is ValueNode bindablePropertyNode)
+		{
+			bindableProperty = bindablePropertyNode.GetBindableProperty(context);
+		}
+		else
+		{
+			bindableProperty = parentType.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, context, lineInfo);
+		}
+
+		return (bindableProperty, parentType.GetAllProperties(localName, context).FirstOrDefault()?.Type);
 	}
 
 	/// <summary>
@@ -1263,30 +1368,9 @@ internal class KnownMarkups
 		}
 
 		// Get the target property type for type conversion
-		ITypeSymbol? propertyType = null;
-		IFieldSymbol? bpFieldSymbol = null;
-		if (node.TryGetPropertyName(node.Parent, out XmlName propertyName) && context.Variables.TryGetValue(node.Parent, out ILocalValue parentVar))
-		{
-			var localName = propertyName.LocalName;
-			if (node.Parent is ElementNode setter && setter.XmlType.IsOfAnyType("Setter")
-				&& localName == "Value"
-				&& setter.Properties.TryGetValue("Property", out var setterPropertyNode)
-				&& setterPropertyNode is ValueNode bindablePropertyNode)
-			{
-				bpFieldSymbol = bindablePropertyNode.GetBindableProperty(context);
-			}
-			else
-			{
-				bpFieldSymbol = parentVar.Type.GetBindableProperty(propertyName.NamespaceURI, ref localName, out _, context, node as IXmlLineInfo);
-			}
-			var propertySymbol = parentVar.Type.GetAllProperties(localName, context).FirstOrDefault();
-			var typeandconverter = bpFieldSymbol?.GetBPTypeAndConverter(context);
-			propertyType = typeandconverter?.type ?? propertySymbol?.Type;
-		}
-
-		// Default to object if we can't determine property type
-		if (propertyType is null)
-			propertyType = context.Compilation.ObjectType;
+		var parentVar = node.Parent is { } parent && context.Variables.TryGetValue(parent, out var pv) ? pv : null;
+		var (bpFieldSymbol, clrPropertyType) = parentVar is null ? default : GetAppThemeBindingTarget(node, parentVar.Type, context, node);
+		var propertyType = bpFieldSymbol?.GetBPTypeAndConverter(context)?.type ?? clrPropertyType ?? context.Compilation.ObjectType;
 
 		// Helper to get value from node - handles both ValueNode (direct conversion) and ElementNode (via getNodeValue)
 		string? GetNodeValueString(INode? targetNode)
@@ -1298,11 +1382,8 @@ internal class KnownMarkups
 			{
 				// For ValueNode, convert directly using the property type
 				if (bpFieldSymbol is not null)
-					return vn.ConvertTo(bpFieldSymbol, writer, context, context.Variables.TryGetValue(node.Parent, out var pv) ? pv : null);
-				else if (propertyType is not null)
-					return vn.ConvertTo(propertyType, writer, context, context.Variables.TryGetValue(node.Parent, out var pv) ? pv : null);
-				else
-					return NodeSGExtensions.ValueForLanguagePrimitive(vn.Value as string ?? string.Empty, context.Compilation.ObjectType, context, vn);
+					return vn.ConvertTo(bpFieldSymbol, writer, context, parentVar);
+				return vn.ConvertTo(propertyType, writer, context, parentVar);
 			}
 			else if (targetNode is ElementNode)
 			{

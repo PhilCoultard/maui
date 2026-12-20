@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace Microsoft.Maui.Controls.Core.UnitTests
@@ -143,6 +145,169 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		public void EmptyPathThrowsIndexOutOfRange(string path)
 		{
 			Assert.Throws<IndexOutOfRangeException>(() => new BindingExpression(new Binding(), path));
+		}
+
+		[Fact]
+		public void SourceBindingContextNotificationsDoNotAllocate()
+		{
+			var source = new NotificationSource();
+			int notifications = 0;
+			string propertyName = null;
+			PropertyChangedEventHandler handler = (_, args) =>
+			{
+				notifications++;
+				propertyName = args.PropertyName;
+			};
+			var proxy = new BindingExpression.WeakPropertyChangedProxy(source, handler);
+			source.RaiseBindingContextChanged();
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				source.RaiseBindingContextChanged();
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			proxy.Unsubscribe();
+			GC.KeepAlive(handler);
+			Assert.Equal(0, allocated);
+			Assert.Equal(101, notifications);
+			Assert.Equal(nameof(BindableObject.BindingContext), propertyName);
+		}
+
+		[Fact]
+		public void ResubscribingToNewIntermediateSourceDoesNotAllocate()
+		{
+			var children = new[]
+			{
+				new NotificationSource { Value = "value" },
+				new NotificationSource { Value = "value" },
+			};
+			var source = new NotificationSource { Child = children[0] };
+			var target = new MockBindable();
+			target.SetBinding(MockBindable.TextProperty, new Binding("Child.Value", BindingMode.OneWay, source: source));
+			for (int i = 1; i <= 2; i++)
+			{
+				source.Child = children[i & 1];
+				source.Raise(nameof(NotificationSource.Child));
+			}
+
+			// Re-applying the binding for an unchanged child is the baseline; switching the child also resubscribes.
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 1; i <= 100; i++)
+				source.Raise(nameof(NotificationSource.Child));
+			long reapplied = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 1; i <= 100; i++)
+			{
+				source.Child = children[i & 1];
+				source.Raise(nameof(NotificationSource.Child));
+			}
+			long resubscribed = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(reapplied, resubscribed);
+			Assert.Equal("value", target.Text);
+
+			// The binding now observes children[0] only.
+			children[1].Value = "stale";
+			children[1].Raise(nameof(NotificationSource.Value));
+			Assert.Equal("value", target.Text);
+			children[0].Value = "changed";
+			children[0].Raise(nameof(NotificationSource.Value));
+			Assert.Equal("changed", target.Text);
+		}
+
+		[Fact]
+		public void ReapplyingAfterBindingContextChangeDoesNotAllocate()
+		{
+			var contexts = new[]
+			{
+				new NotificationSource { Child = new NotificationSource { Value = "value" } },
+				new NotificationSource { Child = new NotificationSource { Value = "value" } },
+			};
+			var target = new MockBindable();
+			target.SetBinding(MockBindable.TextProperty, new Binding("Child.Value", BindingMode.OneWay));
+			target.BindingContext = contexts[0];
+			target.BindingContext = contexts[1];
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				target.BindingContext = contexts[i & 1];
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			Assert.Equal("value", target.Text);
+
+			// The binding now observes contexts[1] only.
+			contexts[0].Child.Value = "stale";
+			contexts[0].Child.Raise(nameof(NotificationSource.Value));
+			contexts[0].Raise(nameof(NotificationSource.Child));
+			Assert.Equal("value", target.Text);
+			contexts[1].Child.Value = "changed";
+			contexts[1].Child.Raise(nameof(NotificationSource.Value));
+			Assert.Equal("changed", target.Text);
+		}
+
+		[Fact]
+		public void UnrelatedIndexedNotificationsDoNotAllocate()
+		{
+			var source = new NotificationSource { [0] = "initial" };
+			var target = new MockBindable();
+			target.SetBinding(MockBindable.TextProperty, new Binding("[0]", BindingMode.OneWay, source: source));
+			source[0] = "changed";
+			source.Raise("Entry[1]");
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				source.Raise("Entry[1]");
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			source.Raise("Entry[0]suffix");
+			source.Raise("Entry[]");
+			Assert.Equal("initial", target.Text);
+			source.Raise("Entry[0]");
+			Assert.Equal("changed", target.Text);
+		}
+
+		[Theory]
+		[InlineData("Value", BindingMode.TwoWay)]
+		[InlineData("[0]", BindingMode.TwoWay)]
+		[InlineData("Value", BindingMode.OneWayToSource)]
+		[InlineData("[0]", BindingMode.OneWayToSource)]
+		public void RepeatedReflectionWriteBackDoesNotAllocate(string path, BindingMode mode)
+		{
+			var source = new NotificationSource();
+			var target = new MockBindable();
+			target.SetBinding(MockBindable.TextProperty, new Binding(path, mode, source: source));
+			target.Text = "a";
+
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			for (int i = 0; i < 100; i++)
+				target.Text = (i & 1) == 0 ? "b" : "c";
+			long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+			Assert.Equal(0, allocated);
+			Assert.Equal("c", path == "[0]" ? source[0] : source.Value);
+		}
+
+		sealed class NotificationSource : BindableObject
+		{
+			readonly string[] _values = new string[2];
+
+			public string Value { get; set; }
+
+			public NotificationSource Child { get; set; }
+
+			[IndexerName("Entry")]
+			public string this[int index]
+			{
+				get => _values[index];
+				set => _values[index] = value;
+			}
+
+			public void Raise(string propertyName) => OnPropertyChanged(propertyName);
+
+			public void RaiseBindingContextChanged() => OnBindingContextChanged();
 		}
 
 		static object[] TryConvertWithNumbersAndCulturesCases => new object[]

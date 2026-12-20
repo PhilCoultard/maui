@@ -18,8 +18,8 @@ public class ToolbarItem : MenuItem
 	static readonly BindableProperty PriorityProperty = BindableProperty<int>.CreateCompatible(nameof(Priority), typeof(ToolbarItem), 0);
 
 	/// <summary>Bindable property for <see cref="IsVisible"/>.</summary>
-	public static readonly BindableProperty IsVisibleProperty = BindableProperty.Create(
-		nameof(IsVisible), typeof(bool), typeof(ToolbarItem), true);
+	public static readonly BindableProperty IsVisibleProperty = BindableProperty<bool>.CreateCompatible(
+		nameof(IsVisible), typeof(ToolbarItem), true);
 
 	/// <summary>Bindable property for <see cref="BadgeText"/>.</summary>
 	public static readonly BindableProperty BadgeTextProperty = BindableProperty<string>.CreateCompatible(
@@ -99,9 +99,30 @@ public class ToolbarItem : MenuItem
 	/// <remarks>Hiding the item does not remove it from its owning toolbar items collection.</remarks>
 	public bool IsVisible
 	{
-		get => (bool)GetValue(IsVisibleProperty);
-		set => SetValue(IsVisibleProperty, value);
+		get => GetValue((BindableProperty<bool>)IsVisibleProperty);
+		set => SetValue((BindableProperty<bool>)IsVisibleProperty, value);
 	}
+
+#nullable enable
+	/// <summary>Bindable property for <see cref="Group"/>.</summary>
+	public static readonly BindableProperty GroupProperty = BindableProperty<string?>.CreateCompatible(
+		nameof(Group), typeof(ToolbarItem), default(string));
+
+	/// <summary>
+	/// Gets or sets the group key used to separate adjacent sections in the toolbar overflow menu.
+	/// The default is <see langword="null"/>. This is a bindable property.
+	/// </summary>
+	/// <remarks>
+	/// Groups are determined after ordering by <see cref="Priority"/>, using only visible
+	/// secondary items. Adjacent items with the same case-sensitive key, including
+	/// <see langword="null"/>, form a section. Primary items ignore this property.
+	/// </remarks>
+	public string? Group
+	{
+		get => GetValue((BindableProperty<string?>)GroupProperty);
+		set => SetValue((BindableProperty<string?>)GroupProperty, value);
+	}
+#nullable disable
 
 	/// <summary>
 	/// Gets or sets the badge text displayed on this toolbar item.

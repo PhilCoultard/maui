@@ -41,6 +41,36 @@ namespace Microsoft.Maui.Controls.Compatibility.Platform.iOS
 			return new SecondarySubToolbarItem(item, CreateSecondaryPlatformAction(item));
 		}
 
+		internal static UIMenu CreateSecondaryMenu(List<(ToolbarItem Item, UIMenuElement Action)> items)
+		{
+			var actions = new UIMenuElement[items.Count];
+			var groups = new ToolbarItemGroupTracker();
+			List<UIMenuElement> sections = null;
+			int start = 0;
+
+			for (int itemIndex = 0; itemIndex < items.Count; itemIndex++)
+			{
+				var (item, action) = items[itemIndex];
+				actions[itemIndex] = action;
+				if (groups.StartsNewGroup(item.Group))
+				{
+					(sections ??= []).Add(CreateSection(actions[start..itemIndex]));
+					start = itemIndex;
+				}
+			}
+
+			if (sections is not null)
+			{
+				sections.Add(CreateSection(actions[start..]));
+			}
+
+			return UIMenu.Create(string.Empty, null, UIMenuIdentifier.Edit,
+				UIMenuOptions.DisplayInline, sections?.ToArray() ?? actions);
+
+			static UIMenu CreateSection(UIMenuElement[] children) =>
+				UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, children);
+		}
+
 		internal static UIAction CreateSecondaryPlatformAction(ToolbarItem item)
 		{
 			var weakItem = new WeakReference<ToolbarItem>(item);
