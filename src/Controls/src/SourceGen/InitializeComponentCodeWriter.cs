@@ -527,9 +527,7 @@ $$"""
 		if (useDesignProperties)
 			rootnode.Accept(new RemoveDuplicateDesignNodes(), null);
 		rootnode.Accept(new SimplifyTypeExtensionVisitor(), null);
-		if (!string.IsNullOrEmpty(visitorContext.ProjectItem.TargetFramework))
-			rootnode.Accept(new SimplifyOnPlatformVisitor(visitorContext.ProjectItem.TargetFramework), null);
-		rootnode.Accept(new InferOnIdiomTypeArgumentsVisitor(visitorContext), null);
+		OnPlatformLiteralValidation.SimplifyAndValidate(rootnode, visitorContext);
 		// Eagerly created styles still apply to mismatched elements, so the warning only holds for trimmable styles.
 		if (visitorContext.ProjectItem.TrimmableStyles)
 			rootnode.Accept(new ValidateStyleTargetTypesVisitor(visitorContext), null);
