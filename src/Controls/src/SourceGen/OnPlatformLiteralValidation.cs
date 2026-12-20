@@ -25,19 +25,26 @@ static class OnPlatformLiteralValidation
 			root.Accept(simplifier, null);
 		}
 
+		// Inferred OnIdiom<T> values are already checked by the normal property conversion.
+		root.Accept(new InferOnIdiomTypeArgumentsVisitor(context), null);
 		root.Accept(new XamlNodeVisitor((node, parent) =>
 		{
 			if (node is ValueNode literal)
 				prunedLiterals?.Remove(literal);
-			else if (node is ElementNode extension && (extension.XmlType.Name is "OnPlatform" or "OnPlatformExtension")
+			else if (node is ElementNode extension
 				&& parent is ElementNode owner && node.TryGetPropertyName(owner, out var property)
-				&& !extension.Properties.TryGetValue("Converter", out _)
-				&& extension.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType)
-				&& SymbolEqualityComparer.Default.Equals(extensionType, context.Compilation.GetTypeByMetadataName("Microsoft.Maui.Controls.Xaml.OnPlatformExtension")))
+				&& !extension.Properties.TryGetValue("Converter", out _))
 			{
+				var isOnPlatform = IsOnPlatformExtension(extension, context);
+				if (!isOnPlatform && !IsOnIdiomExtension(extension, context))
+					return;
+
 				foreach (var entry in extension.Properties)
 				{
-					if (entry.Key.LocalName is "Default" or "Android" or "GTK" or "iOS" or "macOS" or "MacCatalyst" or "Tizen" or "WPF" or "WinUI")
+					var name = entry.Key.LocalName;
+					if (isOnPlatform
+						? name is "Default" or "Android" or "GTK" or "iOS" or "macOS" or "MacCatalyst" or "Tizen" or "WPF" or "WinUI"
+						: InferOnIdiomTypeArgumentsVisitor.ValueProperties.Contains(name))
 						ValidateExtensionValue(entry.Value, owner, property, extension, context);
 				}
 
@@ -52,6 +59,18 @@ static class OnPlatformLiteralValidation
 				Validate(entry.Key, entry.Value.Text, entry.Value.Owner, entry.Value.Property, entry.Key, context);
 		}
 	}
+
+	static bool IsOnPlatformExtension(ElementNode extension, SourceGenContext context)
+		=> extension.XmlType.Name is "OnPlatform" or "OnPlatformExtension"
+			&& IsExtension(extension, "Microsoft.Maui.Controls.Xaml.OnPlatformExtension", context);
+
+	static bool IsOnIdiomExtension(ElementNode extension, SourceGenContext context)
+		=> extension.XmlType.Name is "OnIdiom" or "OnIdiomExtension"
+			&& IsExtension(extension, "Microsoft.Maui.Controls.Xaml.OnIdiomExtension", context);
+
+	static bool IsExtension(ElementNode extension, string metadataName, SourceGenContext context)
+		=> extension.XmlType.TryResolveTypeSymbol(null, context.Compilation, context.XmlnsCache, context.TypeCache, out var extensionType)
+			&& SymbolEqualityComparer.Default.Equals(extensionType, context.Compilation.GetTypeByMetadataName(metadataName));
 
 	static bool IsRetiredLiteral(string text)
 		=> FontSizeConverter.GetRetiredName(text) is not null || LayoutOptionsConverter.GetRetiredName(text) is not null;

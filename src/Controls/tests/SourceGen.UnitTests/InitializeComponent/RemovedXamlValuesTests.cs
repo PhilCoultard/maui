@@ -237,6 +237,31 @@ $$"""
 	}
 
 	[Theory]
+	[InlineData("FontSize", "12", "Large", "MAUIX2025")]
+	[InlineData("HorizontalOptions", "Fill", "FillAndExpand", "MAUIX2031")]
+	public void RuntimeOnIdiomLiteralUsesDestinationConverter(string property, string fallback, string retiredValue, string diagnosticId)
+	{
+		var xaml = $$$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.TestPage">
+				<VerticalStackLayout>
+					<Label {{{property}}}="{OnIdiom Default={{{fallback}}}, Phone={{{retiredValue}}}}"
+					       Text="{OnIdiom Default=Ready, Phone={{{retiredValue}}}}" />
+					<Label {{{property}}}="{OnIdiom Default={{{fallback}}}, Phone={{{retiredValue}}}, Converter={StaticResource customConverter}}" />
+				</VerticalStackLayout>
+			</ContentPage>
+			""";
+
+		var (result, _) = RunGenerator(xaml, DefaultCodeBehind, targetFramework: "net12.0-android");
+
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == diagnosticId);
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Contains(retiredValue, diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Equal(4, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
+	}
+
+	[Theory]
 	[InlineData("net12.0-android")]
 	[InlineData("net12.0-ios")]
 	public void RetiredLiteralsInPlatformViewsAreReportedOnce(string targetFramework)
