@@ -343,13 +343,14 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 		[Fact]
 		public void ParentSetFromApplicationPreservesResourceShadowing()
 		{
+			const string titleStyleKey = "TitleStyle";
 			var application = new Application(false)
 			{
 				Resources = new ResourceDictionary
 				{
 					{ "inherited", "application" },
 					{ "shadowed", "ancestor" },
-					{ Device.Styles.TitleStyleKey, "application override" }
+					{ titleStyleKey, "application override" }
 				}
 			};
 			var child = new ContentView
@@ -358,7 +359,7 @@ namespace Microsoft.Maui.Controls.Core.UnitTests
 			};
 			var label = new Label();
 			label.SetDynamicResource(Label.TextProperty, "shadowed");
-			label.SetDynamicResource(Label.FontFamilyProperty, Device.Styles.TitleStyleKey);
+			label.SetDynamicResource(Label.FontFamilyProperty, titleStyleKey);
 			child.Content = label;
 			var keys = new List<string>();
 			((IElementDefinition)label).AddResourcesChangedListener((_, e) => keys.AddRange(e.Keys));
