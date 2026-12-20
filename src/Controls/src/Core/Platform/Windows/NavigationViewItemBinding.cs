@@ -156,7 +156,7 @@ internal sealed partial class NavigationViewItemBinding : DependencyObject
 
 			var all = string.IsNullOrEmpty(property);
 			if (all || property == nameof(NavigationViewItemViewModel.BadgeValue))
-				TemplatePropertyValues.Set(badge, InfoBadge.ValueProperty, model?.BadgeValue ?? -1);
+				badge.Value = model?.BadgeValue ?? -1;
 			if (all || property == nameof(NavigationViewItemViewModel.BadgeVisibility))
 				TemplatePropertyValues.Set(badge, UIElement.VisibilityProperty, model?.BadgeVisibility ?? WVisibility.Collapsed);
 			if (all || property == nameof(NavigationViewItemViewModel.BadgeBackground))
