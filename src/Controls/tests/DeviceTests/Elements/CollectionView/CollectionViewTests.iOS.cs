@@ -276,7 +276,12 @@ namespace Microsoft.Maui.DeviceTests
 		public Task ThresholdNativeScrollSupersedesGroupHeaderCorrection() =>
 			CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(duringCorrection: false, fromThreshold: true);
 
-		async Task CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(bool duringCorrection, bool fromThreshold = false)
+		[Fact]
+		public Task ReentrantNativeScrollInLayoutBeforeQueuedCorrectionSupersedesIt() =>
+			CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(duringCorrection: true, layoutBeforeCorrection: true);
+
+		async Task CheckReentrantNativeScrollSupersedesGroupHeaderCorrection(bool duringCorrection, bool fromThreshold = false,
+			bool layoutBeforeCorrection = false)
 		{
 			EnsureHandlerCreated(builder => builder.ConfigureMauiHandlers(handlers =>
 			{
@@ -341,8 +346,8 @@ namespace Microsoft.Maui.DeviceTests
 						Assert.InRange((double)native.ContentOffset.Y - alignedOffset, -1d, 1d);
 						native.AfterNextLayout = () =>
 						{
-							// The hook runs after base.LayoutSubviews. Only the queued correction should
-							// still have the controller's layout scope active.
+							// The hook runs after base.LayoutSubviews, inside the controller's layout scope:
+							// either the queued correction's layout or one UIKit runs before it.
 							if (!handler.Controller.IsInScrollLayout ||
 								native.Delegate is not UICollectionViewDelegateFlowLayout delegator ||
 								native.GetSupplementaryView(UICollectionElementKindSectionKey.Header, path) is not { Frame.IsEmpty: false } currentHeader)
@@ -363,6 +368,12 @@ namespace Microsoft.Maui.DeviceTests
 							}
 						};
 						native.SetNeedsLayout();
+						if (layoutBeforeCorrection)
+						{
+							// UIKit can run its layout pass before the queued correction.
+							native.LayoutIfNeeded();
+							Assert.True(replaced, "The native replacement must occur in the layout before the queued correction.");
+						}
 					}
 					else
 					{
@@ -868,6 +879,12 @@ namespace Microsoft.Maui.DeviceTests
 						expectedOffset = (double)(header.Frame.Y - nativeView.AdjustedContentInset.Top) - 64;
 						nativeView.SetContentOffset(new CGPoint(nativeView.ContentOffset.X, expectedOffset), false);
 						Assert.NotNull(nativeView.GetSupplementaryView(UICollectionElementKindSectionKey.Header, headerPath));
+
+						// The new offset reveals rows that UIKit self-sizes in the next layout pass, and UIKit
+						// moves the offset to keep the visible rows in place. Only the queued correction
+						// must not move it after that.
+						nativeView.LayoutIfNeeded();
+						expectedOffset = (double)nativeView.ContentOffset.Y;
 					}
 					else
 					{
@@ -879,6 +896,13 @@ namespace Microsoft.Maui.DeviceTests
 					DispatchQueue.MainQueue.DispatchAsync(() => afterCorrection.SetResult(true));
 					await afterCorrection.Task;
 					Assert.InRange((double)nativeView.ContentOffset.Y - expectedOffset, -1d, 1d);
+					if (directNativeScroll)
+					{
+						var header = nativeView.GetLayoutAttributesForSupplementaryElement(UICollectionElementKindSectionKey.Header, headerPath);
+						Assert.NotNull(header);
+						Assert.True((double)(header.Frame.Y - nativeView.AdjustedContentInset.Top - nativeView.ContentOffset.Y) > 1,
+							"The superseded correction must not align the header with the top of the viewport.");
+					}
 					return;
 				}
 
