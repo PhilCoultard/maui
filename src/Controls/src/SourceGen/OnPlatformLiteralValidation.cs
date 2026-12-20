@@ -21,32 +21,12 @@ static class OnPlatformLiteralValidation
 				if (node is ValueNode { Value: string text } literal && parent is ElementNode owner
 					&& IsRetiredLiteral(text.Trim()) && node.TryGetPropertyName(owner, out var property))
 					(prunedLiterals ??= [])[literal] = (owner, property, literal, text.Trim());
-				else if (node is ElementNode extension)
+				else if (node is ElementNode extension && parent is ElementNode destination
+					&& TryGetExtensionDestination(extension, destination, context, out var destinationProperty, out var isOnPlatform))
 				{
-					var isOnPlatform = IsOnPlatformExtension(extension, context);
-					if ((!isOnPlatform && !IsOnIdiomExtension(extension, context))
-						|| extension.Properties.TryGetValue("Converter", out _)
-						|| parent is not ElementNode destination
-						|| !extension.TryGetPropertyName(destination, out var destinationProperty))
-						return;
-
-					if (isOnPlatform)
-					{
-						if (SimplifyOnPlatformVisitor.GetOnPlatformExtensionValue(extension, platform) is { } selected)
-							RememberExtensionLiteral(selected);
-					}
-					else
-					{
-						foreach (var value in GetExtensionValues(extension, isOnPlatform: false))
-							RememberExtensionLiteral(value);
-					}
-
-					void RememberExtensionLiteral(INode value)
-					{
-						// Replace the object-typed extension slot with the actual destination.
-						if (value is ValueNode { Value: string extensionText } extensionLiteral && IsRetiredLiteral(extensionText.Trim()))
-							(prunedLiterals ??= [])[extensionLiteral] = (destination, destinationProperty, extension, extensionText.Trim());
-					}
+					// Replace object-typed extension slots with the actual destination.
+					foreach (var (extensionLiteral, extensionText) in GetExtensionLiterals(extension, isOnPlatform, platform, context))
+						(prunedLiterals ??= [])[extensionLiteral] = (destination, destinationProperty, extension, extensionText);
 				}
 			}, TreeVisitingMode.BottomUp), null);
 			root.Accept(simplifier, null);
@@ -58,16 +38,11 @@ static class OnPlatformLiteralValidation
 		{
 			if (node is ValueNode literal)
 				prunedLiterals?.Remove(literal);
-			else if (node is ElementNode extension
-				&& parent is ElementNode owner && node.TryGetPropertyName(owner, out var property)
-				&& !extension.Properties.TryGetValue("Converter", out _))
+			else if (node is ElementNode extension && parent is ElementNode owner
+				&& TryGetExtensionDestination(extension, owner, context, out var property, out var isOnPlatform))
 			{
-				var isOnPlatform = IsOnPlatformExtension(extension, context);
-				if (!isOnPlatform && !IsOnIdiomExtension(extension, context))
-					return;
-
-				foreach (var value in GetExtensionValues(extension, isOnPlatform))
-					ValidateExtensionValue(value, owner, property, extension, context);
+				foreach (var (extensionLiteral, text) in GetExtensionLiterals(extension, isOnPlatform, platform: null, context))
+					Validate(extensionLiteral, text, owner, property, extension, context);
 			}
 		}), null);
 
@@ -78,8 +53,51 @@ static class OnPlatformLiteralValidation
 		}
 	}
 
-	static IEnumerable<INode> GetExtensionValues(ElementNode extension, bool isOnPlatform)
+	static bool TryGetExtensionDestination(ElementNode extension, ElementNode owner, SourceGenContext context, out XmlName property, out bool isOnPlatform)
 	{
+		property = default;
+		return IsChoiceExtension(extension, context, out isOnPlatform)
+			&& !IsChoiceExtension(owner, context, out _)
+			&& extension.TryGetPropertyName(owner, out property);
+	}
+
+	static bool IsChoiceExtension(ElementNode extension, SourceGenContext context, out bool isOnPlatform)
+	{
+		isOnPlatform = IsOnPlatformExtension(extension, context);
+		return isOnPlatform || IsOnIdiomExtension(extension, context);
+	}
+
+	static IEnumerable<(ValueNode Literal, string Text)> GetExtensionLiterals(ElementNode extension, bool isOnPlatform, string? platform, SourceGenContext context)
+	{
+		if (extension.Properties.TryGetValue("Converter", out _))
+			yield break;
+
+		foreach (var value in GetExtensionValues(extension, isOnPlatform, platform))
+		{
+			if (value is ValueNode { Value: string text } literal)
+			{
+				text = text.Trim();
+				if (IsRetiredLiteral(text))
+					yield return (literal, text);
+			}
+			else if (value is ElementNode nested && IsChoiceExtension(nested, context, out var nestedIsOnPlatform))
+			{
+				foreach (var nestedLiteral in GetExtensionLiterals(nested, nestedIsOnPlatform, platform, context))
+					yield return nestedLiteral;
+			}
+		}
+	}
+
+	static IEnumerable<INode> GetExtensionValues(ElementNode extension, bool isOnPlatform, string? platform)
+	{
+		if (isOnPlatform && platform is not null)
+		{
+			if (SimplifyOnPlatformVisitor.GetOnPlatformExtensionValue(extension, platform) is { } selected)
+				yield return selected;
+
+			yield break;
+		}
+
 		foreach (var entry in extension.Properties)
 		{
 			var name = entry.Key.LocalName;
@@ -107,12 +125,6 @@ static class OnPlatformLiteralValidation
 
 	static bool IsRetiredLiteral(string text)
 		=> FontSizeConverter.GetRetiredName(text) is not null || LayoutOptionsConverter.GetRetiredName(text) is not null;
-
-	static void ValidateExtensionValue(INode node, ElementNode owner, XmlName property, ElementNode extension, SourceGenContext context)
-	{
-		if (node is ValueNode { Value: string text } literal && IsRetiredLiteral(text.Trim()))
-			Validate(literal, text.Trim(), owner, property, extension, context);
-	}
 
 	static void Validate(ValueNode literal, string text, ElementNode owner, XmlName property, BaseNode propertyValue, SourceGenContext context)
 	{

@@ -262,6 +262,60 @@ $$"""
 	}
 
 	[Theory]
+	[InlineData("{OnIdiom Default=12, Phone={OnPlatform Default=16, Android=Large}}")]
+	[InlineData("{OnPlatform Default=16, Android={OnIdiom Default=12, Phone=Large}}")]
+	public void RetiredNestedLiteralInPrunedViewUsesDestinationConverter(string expression)
+	{
+		var xaml = $$$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.TestPage">
+				<OnPlatform x:TypeArguments="View">
+					<On Platform="Android"><Label FontSize="12" /></On>
+					<On Platform="iOS">
+						<VerticalStackLayout>
+							<Label FontSize="{{{expression}}}" />
+							<Label Text="{{{expression}}}" />
+							<Label FontSize="{OnIdiom Default=12, Phone={OnPlatform Android=16, iOS=Large}}" />
+						</VerticalStackLayout>
+					</On>
+				</OnPlatform>
+			</ContentPage>
+			""";
+
+		var (result, _) = RunGenerator(xaml, DefaultCodeBehind, targetFramework: "net12.0-android");
+
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2025");
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Equal(7, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
+	}
+
+	[Theory]
+	[InlineData("{OnIdiom Default=12, Desktop={OnPlatform Default=16, WinUI=Large}}")]
+	[InlineData("{OnPlatform Default=16, WinUI={OnIdiom Default=12, Desktop=Large}}")]
+	public void RetiredNestedLiteralInRetainedExtensionUsesDestinationConverter(string expression)
+	{
+		var xaml = $$$$"""
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.TestPage">
+				<VerticalStackLayout>
+					<Label FontSize="{{{{expression}}}}" />
+					<Label Text="{{{{expression}}}}" />
+					<Label FontSize="{OnIdiom Default=12, Desktop={OnPlatform Default=16, WinUI=Large}, Converter={StaticResource customConverter}}" />
+					<Label FontSize="{OnIdiom Default=12, Desktop={OnPlatform Default=16, WinUI=Large, Converter={StaticResource customConverter}}}" />
+				</VerticalStackLayout>
+			</ContentPage>
+			""";
+
+		var (result, _) = RunGenerator(xaml, DefaultCodeBehind, targetFramework: "net12.0-windows10.0.19041.0");
+
+		var diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2025");
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Equal(4, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
+	}
+
+	[Theory]
 	[InlineData("net12.0-android")]
 	[InlineData("net12.0-ios")]
 	public void RetiredOnIdiomLiteralsInPlatformViewsAreReportedOnce(string targetFramework)
