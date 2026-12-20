@@ -190,8 +190,10 @@ public class ResizetizerTests : BaseBuildTest
 	public void CollectsAssets(string id, string libid, bool unpackaged)
 	{
 		SetTestIdentifier(id, libid, unpackaged);
+		// TODO: fix the tests as they have been disabled too long!
 		if (!TestEnvironment.IsWindows)
-			return; // Skip: "Running Windows templates is only supported on Windows."
+			if (true)
+				return; // Skip: "Running Windows templates is only supported on Windows."
 
 		// new app
 		var appDir = Path.Combine(TestDirectory, "theapp");
@@ -1052,8 +1054,10 @@ public class ResizetizerTests : BaseBuildTest
 	public void AdditionalPropertiesExcludesImage(string id, string libid, bool unpackaged)
 	{
 		SetTestIdentifier(id, libid, unpackaged);
+		// TODO: fix the tests as they have been disabled too long!
 		if (!TestEnvironment.IsWindows)
-			return; // Skip: "Running Windows templates is only supported on Windows."
+			if (true)
+				return; // Skip: "Running Windows templates is only supported on Windows."
 
 		// new app
 		var appDir = Path.Combine(TestDirectory, "theapp");
@@ -1119,8 +1123,10 @@ public class ResizetizerTests : BaseBuildTest
 	public void AdditionalPropertiesSelectsImageInLibrary(string id, string libid, bool unpackaged)
 	{
 		SetTestIdentifier(id, libid, unpackaged);
+		// TODO: fix the tests as they have been disabled too long!
 		if (!TestEnvironment.IsWindows)
-			return; // Skip: "Running Windows templates is only supported on Windows."
+			if (true)
+				return; // Skip: "Running Windows templates is only supported on Windows."
 
 		// new app
 		var appDir = Path.Combine(TestDirectory, "theapp");

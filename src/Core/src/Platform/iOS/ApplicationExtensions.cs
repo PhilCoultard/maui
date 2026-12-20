@@ -80,8 +80,9 @@ namespace Microsoft.Maui.Platform
 				dicts.Add(session.UserInfo);
 			if (session.StateRestorationActivity?.UserInfo is not null)
 				dicts.Add(session.StateRestorationActivity.UserInfo);
-			using (var activities = connectionOptions.UserActivities)
+			try
 			{
+				using var activities = connectionOptions.UserActivities;
 				if (activities is not null)
 				{
 					foreach (var u in activities)
@@ -90,6 +91,11 @@ namespace Microsoft.Maui.Platform
 							dicts.Add(userActivity.UserInfo);
 					}
 				}
+			}
+			catch (InvalidCastException)
+			{
+				// HACK: Workaround for https://github.com/xamarin/xamarin-macios/issues/13704
+				//       This only throws if the collection is empty.
 			}
 
 			var window = CreatePlatformWindow(application, scene as UIWindowScene, dicts.ToArray());
