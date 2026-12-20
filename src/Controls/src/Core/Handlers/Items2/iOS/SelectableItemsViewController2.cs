@@ -225,8 +225,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				_enabledSelectionForItemTap = false;
 				var mapping = CollectionView.AllowsSelection ? _selectionMappingThatEnabledItemTap : null;
 				_selectionMappingThatEnabledItemTap = null;
-				// UIKit also turns off multiple selection when selection is turned off.
-				var allowedMultipleSelection = CollectionView.AllowsMultipleSelection;
 				CollectionView.AllowsSelection = false;
 
 				if (mapping is null || ItemsView.Handler is not { } handler)
@@ -242,11 +240,6 @@ namespace Microsoft.Maui.Controls.Handlers.Items2
 				{
 					_reapplyingSelectionMappingAfterItemTap = false;
 				}
-
-				// The framework step for SelectionMode.None does not run again, so keep the
-				// app's multiple selection if its customization enabled selection again.
-				if (allowedMultipleSelection && CollectionView.AllowsSelection && !CollectionView.AllowsMultipleSelection)
-					CollectionView.AllowsMultipleSelection = true;
 			}
 		}
 
