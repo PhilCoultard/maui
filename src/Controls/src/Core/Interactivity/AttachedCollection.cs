@@ -53,7 +53,12 @@ namespace Microsoft.Maui.Controls
 		protected override void ClearItems()
 		{
 			foreach (var bindable in AssociatedObjects)
-				UpdateItems(bindable, attach: false);
+			{
+				foreach (T item in this)
+				{
+					item.DetachFrom(bindable);
+				}
+			}
 			base.ClearItems();
 		}
 
@@ -75,41 +80,20 @@ namespace Microsoft.Maui.Controls
 					_associatedObjects.Add(bindable);
 				}
 			}
-			UpdateItems(bindable, attach: true);
+			foreach (T item in this)
+				item.AttachTo(bindable);
 		}
 
 		protected virtual void OnDetachingFrom(BindableObject bindable)
 		{
-			UpdateItems(bindable, attach: false);
+			foreach (T item in this)
+				item.DetachFrom(bindable);
 			if (_associatedObjects is not null)
 			{
 				lock (_associatedObjects)
 				{
 					_associatedObjects.Remove(bindable);
 				}
-			}
-		}
-
-		void UpdateItems(BindableObject bindable, bool attach)
-		{
-			// Keep the list's mutation checks without boxing its enumerator.
-			if (Items is List<T> list)
-			{
-				foreach (T item in list)
-					UpdateItem(item, bindable, attach);
-			}
-			else
-			{
-				foreach (T item in this)
-					UpdateItem(item, bindable, attach);
-			}
-
-			static void UpdateItem(T item, BindableObject bindable, bool attach)
-			{
-				if (attach)
-					item.AttachTo(bindable);
-				else
-					item.DetachFrom(bindable);
 			}
 		}
 
