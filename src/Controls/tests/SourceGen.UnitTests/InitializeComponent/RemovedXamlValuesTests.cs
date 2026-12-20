@@ -237,6 +237,32 @@ $$"""
 	}
 
 	[Theory]
+	[InlineData("net12.0-android")]
+	[InlineData("net12.0-ios")]
+	public void RetiredLiteralsInPlatformViewsAreReportedOnce(string targetFramework)
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.TestPage">
+				<OnPlatform x:TypeArguments="View">
+					<On Platform="Android"><Label FontSize="12" Text="Large" /></On>
+					<On Platform="iOS"><Label FontSize="Large" HorizontalOptions="FillAndExpand" /></On>
+				</OnPlatform>
+			</ContentPage>
+			""";
+
+		var (result, _) = RunGenerator(xaml, DefaultCodeBehind, targetFramework: targetFramework);
+
+		var font = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2025");
+		var layout = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2031");
+		Assert.Equal(DiagnosticSeverity.Error, font.Severity);
+		Assert.Equal(DiagnosticSeverity.Error, layout.Severity);
+		Assert.Equal(5, font.Location.GetLineSpan().StartLinePosition.Line);
+		Assert.Equal(5, layout.Location.GetLineSpan().StartLinePosition.Line);
+	}
+
+	[Theory]
 	[InlineData("StartAndExpand")]
 	[InlineData("CenterAndExpand")]
 	[InlineData("EndAndExpand")]
