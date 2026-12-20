@@ -236,28 +236,35 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			if ((scrollToPosition == ScrollToPosition.Center || scrollToPosition == ScrollToPosition.End)
+			var directlyAlignVisibleStart = scrollToPosition == ScrollToPosition.Start
+				&& list.ItemsPanelRoot is ItemsStackPanel { Orientation: Orientation.Vertical }
+				&& list.ItemsSource is LoopableCollectionView { IsLoopingEnabled: true };
+			if ((directlyAlignVisibleStart || scrollToPosition == ScrollToPosition.Center || scrollToPosition == ScrollToPosition.End)
 				&& list.ContainerFromItem(targetItem) is UIElement targetContainer
 				&& targetContainer.RenderSize.Width > 0
 				&& targetContainer.RenderSize.Height > 0)
 			{
 				var position = targetContainer.TransformToVisual(scrollViewer).TransformPoint(Zero);
-				var leadingEdge = IsVertical(scrollViewer) ? position.Y : position.X;
-				var itemLength = IsVertical(scrollViewer) ? targetContainer.RenderSize.Height : targetContainer.RenderSize.Width;
-				var viewportLength = IsVertical(scrollViewer) ? scrollViewer.ViewportHeight : scrollViewer.ViewportWidth;
+				var isVertical = directlyAlignVisibleStart || IsVertical(scrollViewer);
+				var leadingEdge = isVertical ? position.Y : position.X;
+				var itemLength = isVertical ? targetContainer.RenderSize.Height : targetContainer.RenderSize.Width;
+				var viewportLength = isVertical ? scrollViewer.ViewportHeight : scrollViewer.ViewportWidth;
 
 				// Visible items can be adjusted without relying on ScrollIntoView to raise ViewChanged.
 				if (leadingEdge < viewportLength && leadingEdge + itemLength > 0)
 				{
 					var point = new UWPPoint(scrollViewer.HorizontalOffset, scrollViewer.VerticalOffset);
-					if (IsVertical(scrollViewer))
+					if (isVertical)
 						point.Y += position.Y;
 					else
 						point.X += position.X;
 
-					var offset = scrollToPosition == ScrollToPosition.Center
-						? AdjustToCenter(point, targetContainer.RenderSize, scrollViewer)
-						: AdjustToEnd(point, targetContainer.RenderSize, scrollViewer);
+					var offset = scrollToPosition switch
+					{
+						ScrollToPosition.Center => AdjustToCenter(point, targetContainer.RenderSize, scrollViewer),
+						ScrollToPosition.End => AdjustToEnd(point, targetContainer.RenderSize, scrollViewer),
+						_ => point
+					};
 					await JumpToOffsetAsync(scrollViewer, offset.X, offset.Y);
 					return;
 				}
