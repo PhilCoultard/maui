@@ -21,14 +21,32 @@ static class OnPlatformLiteralValidation
 				if (node is ValueNode { Value: string text } literal && parent is ElementNode owner
 					&& IsRetiredLiteral(text.Trim()) && node.TryGetPropertyName(owner, out var property))
 					(prunedLiterals ??= [])[literal] = (owner, property, literal, text.Trim());
-				else if (node is ElementNode extension && IsOnPlatformExtension(extension, context)
-					&& !extension.Properties.TryGetValue("Converter", out _)
-					&& SimplifyOnPlatformVisitor.GetOnPlatformExtensionValue(extension, platform) is ValueNode { Value: string selectedText } selected
-					&& IsRetiredLiteral(selectedText.Trim())
-					&& parent is ElementNode destination && extension.TryGetPropertyName(destination, out var destinationProperty))
+				else if (node is ElementNode extension)
 				{
-					// Replace the object-typed extension slot recorded for this literal with the real destination.
-					(prunedLiterals ??= [])[selected] = (destination, destinationProperty, extension, selectedText.Trim());
+					var isOnPlatform = IsOnPlatformExtension(extension, context);
+					if ((!isOnPlatform && !IsOnIdiomExtension(extension, context))
+						|| extension.Properties.TryGetValue("Converter", out _)
+						|| parent is not ElementNode destination
+						|| !extension.TryGetPropertyName(destination, out var destinationProperty))
+						return;
+
+					if (isOnPlatform)
+					{
+						if (SimplifyOnPlatformVisitor.GetOnPlatformExtensionValue(extension, platform) is { } selected)
+							RememberExtensionLiteral(selected);
+					}
+					else
+					{
+						foreach (var value in GetExtensionValues(extension, isOnPlatform: false))
+							RememberExtensionLiteral(value);
+					}
+
+					void RememberExtensionLiteral(INode value)
+					{
+						// Replace the object-typed extension slot with the actual destination.
+						if (value is ValueNode { Value: string extensionText } extensionLiteral && IsRetiredLiteral(extensionText.Trim()))
+							(prunedLiterals ??= [])[extensionLiteral] = (destination, destinationProperty, extension, extensionText.Trim());
+					}
 				}
 			}, TreeVisitingMode.BottomUp), null);
 			root.Accept(simplifier, null);
@@ -48,17 +66,8 @@ static class OnPlatformLiteralValidation
 				if (!isOnPlatform && !IsOnIdiomExtension(extension, context))
 					return;
 
-				foreach (var entry in extension.Properties)
-				{
-					var name = entry.Key.LocalName;
-					if (isOnPlatform
-						? name is "Default" or "Android" or "GTK" or "iOS" or "macOS" or "MacCatalyst" or "Tizen" or "WPF" or "WinUI"
-						: InferOnIdiomTypeArgumentsVisitor.ValueProperties.Contains(name))
-						ValidateExtensionValue(entry.Value, owner, property, extension, context);
-				}
-
-				foreach (var entry in extension.CollectionItems)
-					ValidateExtensionValue(entry, owner, property, extension, context);
+				foreach (var value in GetExtensionValues(extension, isOnPlatform))
+					ValidateExtensionValue(value, owner, property, extension, context);
 			}
 		}), null);
 
@@ -67,6 +76,21 @@ static class OnPlatformLiteralValidation
 			foreach (var entry in prunedLiterals)
 				Validate(entry.Key, entry.Value.Text, entry.Value.Owner, entry.Value.Property, entry.Value.PropertyValue, context);
 		}
+	}
+
+	static IEnumerable<INode> GetExtensionValues(ElementNode extension, bool isOnPlatform)
+	{
+		foreach (var entry in extension.Properties)
+		{
+			var name = entry.Key.LocalName;
+			if (isOnPlatform
+				? name is "Default" or "Android" or "GTK" or "iOS" or "macOS" or "MacCatalyst" or "Tizen" or "WPF" or "WinUI"
+				: InferOnIdiomTypeArgumentsVisitor.ValueProperties.Contains(name))
+				yield return entry.Value;
+		}
+
+		foreach (var entry in extension.CollectionItems)
+			yield return entry;
 	}
 
 	static bool IsOnPlatformExtension(ElementNode extension, SourceGenContext context)

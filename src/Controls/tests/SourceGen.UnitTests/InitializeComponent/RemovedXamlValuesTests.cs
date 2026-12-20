@@ -264,6 +264,39 @@ $$"""
 	[Theory]
 	[InlineData("net12.0-android")]
 	[InlineData("net12.0-ios")]
+	public void RetiredOnIdiomLiteralsInPlatformViewsAreReportedOnce(string targetFramework)
+	{
+		const string xaml = """
+			<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+			             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+			             x:Class="Test.TestPage">
+				<OnPlatform x:TypeArguments="View">
+					<On Platform="Android"><Label FontSize="12" /></On>
+					<On Platform="iOS">
+						<VerticalStackLayout>
+							<Label FontSize="{OnIdiom Default=12, Phone=Large}"
+							       HorizontalOptions="{OnIdiom FillAndExpand, Phone=Fill}"
+							       Text="{OnIdiom Default=Ready, Phone=Large}" />
+							<Label FontSize="{OnIdiom Default=12, Phone=Large, Converter={StaticResource customConverter}}" />
+						</VerticalStackLayout>
+					</On>
+				</OnPlatform>
+			</ContentPage>
+			""";
+
+		var (result, _) = RunGenerator(xaml, DefaultCodeBehind, targetFramework: targetFramework);
+
+		var font = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2025");
+		var layout = Assert.Single(result.Diagnostics, d => d.Id == "MAUIX2031");
+		Assert.Equal(DiagnosticSeverity.Error, font.Severity);
+		Assert.Equal(DiagnosticSeverity.Error, layout.Severity);
+		Assert.Equal(7, font.Location.GetLineSpan().StartLinePosition.Line);
+		Assert.Equal(8, layout.Location.GetLineSpan().StartLinePosition.Line);
+	}
+
+	[Theory]
+	[InlineData("net12.0-android")]
+	[InlineData("net12.0-ios")]
 	public void RetiredLiteralsInPlatformViewsAreReportedOnce(string targetFramework)
 	{
 		const string xaml = """
