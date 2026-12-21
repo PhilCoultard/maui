@@ -63,12 +63,12 @@ namespace Microsoft.Maui.TestCases.Tests
 		/// </summary>
 		public void ClickScrollViewSafeAreaButton()
 		{
-			var isButtonPresent = App.FindElement("ScrollViewSafeAreaButton");
-			if (isButtonPresent != null)
-			{
-				App.WaitForElement("ScrollViewSafeAreaButton");
-				App.Tap("ScrollViewSafeAreaButton");
-			}
+			const string entryButtonId = "ScrollViewSafeAreaButton";
+			IUIElement? entryButton = null;
+			App.WaitForElement(() => App.FindElement("SafeAreaNoneButton") ?? (entryButton = App.FindElement(entryButtonId)),
+				"Timed out waiting for the SafeArea gallery or its ScrollView page");
+			if (entryButton is not null)
+				App.Tap(entryButtonId);
 		}
 
 		private (int Width, int Height) GetScreenSize()
@@ -1359,6 +1359,75 @@ namespace Microsoft.Maui.TestCases.Tests
 			App.SetOrientationPortrait();
 			Thread.Sleep(1000);
 			ScrollToTop();
+		}
+#endif
+
+#if IOS
+		[Test, Order(25)]
+		public void Validate_ScrollView_SoftInput_IgnoresTopAndSideInsets()
+		{
+			ClickScrollViewSafeAreaButton();
+
+			App.WaitForElement("SafeAreaSoftInputButton");
+			App.Tap("SafeAreaSoftInputButton");
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
+			Assert.That(App.WaitForElement("TopEdgeIndicator").GetRect().Y, Is.EqualTo(0), "Portrait: top label Y");
+
+			try
+			{
+				App.Tap("SafeAreaContainerButton");
+				Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("Container"));
+
+				App.SetOrientationLandscape();
+				WaitForScrollViewOrientation(landscape: true);
+
+				var (screenWidth, _) = GetScreenSize();
+				WaitForLandscapeSideInsets(screenWidth, expectInset: true);
+
+				App.Tap("SafeAreaSoftInputButton");
+				Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
+				WaitForLandscapeSideInsets(screenWidth, expectInset: false);
+			}
+			finally
+			{
+				App.SetOrientationPortrait();
+				WaitForScrollViewOrientation(landscape: false);
+			}
+
+			void WaitForScrollViewOrientation(bool landscape)
+			{
+				App.WaitForElement(() =>
+				{
+					var scrollView = App.FindElement("TestScrollView");
+					if (scrollView is null)
+						return null;
+
+					var rect = scrollView.GetRect();
+					return (landscape ? rect.Width > rect.Height : rect.Height > rect.Width) ? scrollView : null;
+				}, $"ScrollView did not lay out in {(landscape ? "landscape" : "portrait")}.");
+			}
+
+			void WaitForLandscapeSideInsets(int screenWidth, bool expectInset)
+			{
+				App.WaitForElement(() =>
+				{
+					var left = App.FindElement("LeftEdgeIndicator");
+					var right = App.FindElement("RightEdgeIndicator");
+					if (left is null || right is null)
+						return null;
+
+					var leftInset = left.GetRect().X;
+					var rightInset = screenWidth - right.GetRect().Right;
+					if (!expectInset)
+						return leftInset == 0 && Math.Abs(rightInset) <= 1 ? left : null;
+
+					var insets = GetSafeAreaInsets();
+					return (leftInset > 1 || rightInset > 1) &&
+						leftInset == insets.Left && Math.Abs(rightInset - insets.Right) <= 1 ? left : null;
+				}, expectInset
+					? "Container must apply a landscape side inset greater than one point to exercise the regression."
+					: "SoftInput must remove the landscape side insets.");
+			}
 		}
 #endif
 
