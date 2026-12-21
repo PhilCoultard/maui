@@ -44,7 +44,7 @@ public class Issue2894 : _IssuesUITest
 
 	void PerformGestureAction(float x, float y)
 	{
-		App.TapCoordinates(x, y);
+		App.TapElementCoordinates(x, y);
 	}
 
 	void PerformGestureActionForFirstSpan(Rectangle target)

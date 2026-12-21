@@ -41,7 +41,12 @@ public class AppiumWindowsAlertActions : ICommandExecutionGroup
 
 	CommandResponse GetAlerts(IDictionary<string, object> parameters)
 	{
-		var result = _appiumApp.Driver.FindElements(By.XPath("//Window[@ClassName=\"Popup\"][@IsModal=\"True\"]"));
+		// WinCore's XPath tree does not expose WinAppDriver's IsModal attribute.
+		var selector = _appiumApp.UsesWinCore
+			? "//*[@ClassName='ContentDialog' and @IsOffscreen='false'] | " +
+				"//*[@ClassName='FlyoutPresenter' and @IsOffscreen='false'][.//*[@AutomationId='ActionSheetTitle']]"
+			: "//Window[@ClassName=\"Popup\"][@IsModal=\"True\"]";
+		var result = _appiumApp.Driver.FindElements(By.XPath(selector));
 
 		if (result is null || result.Count == 0)
 			return CommandResponse.FailedEmptyResponse;
