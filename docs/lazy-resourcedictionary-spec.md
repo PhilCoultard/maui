@@ -57,9 +57,18 @@ internal sealed class LazyResource
 | First access | Invoke factory, cache result, return | Invoke factory, return |
 | Subsequent | Return cached | Invoke factory, return |
 
+Removing, replacing, or clearing merged dictionaries notifies consumers of the
+removed keys without resolving their values. Dynamic resources can then use an
+available fallback; if no fallback exists, the current property value is retained.
+Theme changes only re-resolve dynamic resources already using an `AppThemeBinding`,
+so unrelated non-shared factories are not invoked.
+Parent notifications preserve overrides in a child's merged dictionaries. On
+reattachment, themed keys already present in the parent snapshot are resolved by
+the normal resource update, not by an additional theme refresh.
+
 ## Source Generator Integration
 
-**SourceGen-only for now**: Runtime inflator support is feasible (existing PR) but not in scope for initial implementation.
+**SourceGen-only for now**: XamlC support would add significant complexity. Runtime inflator support is feasible (existing PR) but not in scope for initial implementation.
 
 ```csharp
 // Generated code (SourceGen)
@@ -86,6 +95,7 @@ Resources.AddFactory(typeof(Label), () => new Style(typeof(Label)) { ... }, shar
 |----------|---------|----------|-------|
 | **SourceGen** | ✅ | ✅ | Initial implementation |
 | **Runtime** | ❌ | ❌ | Feasible, future work |
+| **XamlC** | ❌ | ❌ | Complex, not planned |
 
 ## Exclusions
 
