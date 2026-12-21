@@ -8,11 +8,12 @@ namespace Microsoft.Maui.Controls.Xaml
 	/// <summary>
 	/// Provides a XAML markup extension that creates a binding with different values for light and dark themes.
 	/// </summary>
+	/// <remarks>In an explicit resource dictionary, a keyed binding with constant theme values can be used as a dynamic resource.</remarks>
 	[ContentProperty(nameof(Default))]
 	[RequireService(
 		[typeof(IProvideValueTarget),
 		 typeof(IValueConverterProvider),
-		 typeof(XamlLineInfo),
+		 typeof(IXmlLineInfoProvider),
 		 typeof(IConverterOptions)])]
 	public class AppThemeBindingExtension : IMarkupExtension<BindingBase>
 	{
@@ -86,9 +87,9 @@ namespace Microsoft.Maui.Controls.Xaml
 				bp = valueProvider.TargetProperty as BindableProperty;
 				pi = valueProvider.TargetProperty as PropertyInfo;
 			}
-			propertyType = bp?.ReturnType
-							  ?? pi?.PropertyType
-							  ?? throw new InvalidOperationException("Cannot determine property to provide the value for.");
+			propertyType = bp?.ReturnType ?? pi?.PropertyType;
+			if (propertyType is null && valueProvider.TargetObject is not ResourceDictionary)
+				throw new InvalidOperationException("Cannot determine property to provide the value for.");
 
 			var converterProvider = serviceProvider?.GetService<IValueConverterProvider>();
 
@@ -119,14 +120,17 @@ namespace Microsoft.Maui.Controls.Xaml
 			}
 
 			var binding = new AppThemeBinding();
-			if (converterProvider != null)
+			if (converterProvider != null || propertyType is null)
 			{
+				// Dictionary entries have no target property yet. Keep their original values until applied.
+				object ConvertValue(object value) => propertyType is null ? value : converterProvider.Convert(value, propertyType, minforetriever, serviceProvider);
+
 				if (_haslight)
-					binding.Light = converterProvider.Convert(Light, propertyType, minforetriever, serviceProvider);
+					binding.Light = ConvertValue(Light);
 				if (_hasdark)
-					binding.Dark = converterProvider.Convert(Dark, propertyType, minforetriever, serviceProvider);
+					binding.Dark = ConvertValue(Dark);
 				if (_hasdefault)
-					binding.Default = converterProvider.Convert(Default, propertyType, minforetriever, serviceProvider);
+					binding.Default = ConvertValue(Default);
 				return binding;
 			}
 
