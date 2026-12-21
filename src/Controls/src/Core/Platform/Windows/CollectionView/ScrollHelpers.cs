@@ -184,13 +184,14 @@ namespace Microsoft.Maui.Controls.Platform
 			if (targetContainer == null)
 				return new UWPPoint(0, 0);
 
-			var transform = targetContainer.TransformToVisual(scrollViewer.Content as UIElement);
+			// Returning to the original offset can recycle the target container.
+			var target = targetContainer.TransformToVisual(scrollViewer.Content as UIElement).TransformPoint(Zero);
 
 			// Return to the original position
 			await JumpToOffsetAsync(scrollViewer, horizontalOffset, verticalOffset);
 
 			// Return the transformed point
-			return transform.TransformPoint(Zero);
+			return target;
 		}
 
 		internal static void JumpToIndexAsync(ListViewBase list, int index, ScrollToPosition scrollToPosition)
@@ -236,28 +237,49 @@ namespace Microsoft.Maui.Controls.Platform
 				return;
 			}
 
-			if ((scrollToPosition == ScrollToPosition.Center || scrollToPosition == ScrollToPosition.End)
+			var carouselPanel = list.ItemsSource is LoopableCollectionView ? list.ItemsPanelRoot as ItemsStackPanel : null;
+			var isCarousel = carouselPanel is not null;
+			var isVerticalCarousel = carouselPanel?.Orientation == Orientation.Vertical;
+			var directlyAlignStart = scrollToPosition == ScrollToPosition.Start && isCarousel;
+			if ((directlyAlignStart || scrollToPosition == ScrollToPosition.Center || scrollToPosition == ScrollToPosition.End)
 				&& list.ContainerFromItem(targetItem) is UIElement targetContainer
 				&& targetContainer.RenderSize.Width > 0
 				&& targetContainer.RenderSize.Height > 0)
 			{
-				var position = targetContainer.TransformToVisual(scrollViewer).TransformPoint(Zero);
-				var leadingEdge = IsVertical(scrollViewer) ? position.Y : position.X;
-				var itemLength = IsVertical(scrollViewer) ? targetContainer.RenderSize.Height : targetContainer.RenderSize.Width;
-				var viewportLength = IsVertical(scrollViewer) ? scrollViewer.ViewportHeight : scrollViewer.ViewportWidth;
-
-				// Visible items can be adjusted without relying on ScrollIntoView to raise ViewChanged.
-				if (leadingEdge < viewportLength && leadingEdge + itemLength > 0)
+				var isVertical = isCarousel ? isVerticalCarousel : IsVertical(scrollViewer);
+				var point = new UWPPoint(scrollViewer.HorizontalOffset, scrollViewer.VerticalOffset);
+				UWPPoint position;
+				if (isVerticalCarousel && scrollViewer.Content is UIElement content)
 				{
-					var point = new UWPPoint(scrollViewer.HorizontalOffset, scrollViewer.VerticalOffset);
-					if (IsVertical(scrollViewer))
+					var targetOffset = targetContainer.TransformToVisual(content).TransformPoint(Zero).Y;
+					position = new UWPPoint(0, targetOffset - point.Y);
+					point.Y = targetOffset;
+				}
+				else
+				{
+					position = targetContainer.TransformToVisual(scrollViewer).TransformPoint(Zero);
+					if (isVertical)
 						point.Y += position.Y;
 					else
 						point.X += position.X;
+				}
 
-					var offset = scrollToPosition == ScrollToPosition.Center
-						? AdjustToCenter(point, targetContainer.RenderSize, scrollViewer)
-						: AdjustToEnd(point, targetContainer.RenderSize, scrollViewer);
+				var leadingEdge = isVertical ? position.Y : position.X;
+				var itemLength = isVertical ? targetContainer.RenderSize.Height : targetContainer.RenderSize.Width;
+				var viewportLength = isVertical ? scrollViewer.ViewportHeight : scrollViewer.ViewportWidth;
+
+				// A realized carousel neighbor can sit just outside the viewport. Use its coordinates
+				// rather than asking WinUI to look up another copy of the same item.
+				if (isVerticalCarousel || (leadingEdge < viewportLength && leadingEdge + itemLength > 0))
+				{
+					var offset = scrollToPosition switch
+					{
+						ScrollToPosition.Center when isVerticalCarousel => AdjustToCenterVertical(point, targetContainer.RenderSize, scrollViewer),
+						ScrollToPosition.End when isVerticalCarousel => AdjustToEndVertical(point, targetContainer.RenderSize, scrollViewer),
+						ScrollToPosition.Center => AdjustToCenter(point, targetContainer.RenderSize, scrollViewer),
+						ScrollToPosition.End => AdjustToEnd(point, targetContainer.RenderSize, scrollViewer),
+						_ => point
+					};
 					await JumpToOffsetAsync(scrollViewer, offset.X, offset.Y);
 					return;
 				}
@@ -298,12 +320,12 @@ namespace Microsoft.Maui.Controls.Platform
 						list.ScrollIntoView(targetItem, ScrollIntoViewAlignment.Leading);
 						break;
 					case ScrollToPosition.Center:
-						list.ScrollIntoView(targetItem, ScrollIntoViewAlignment.Leading);
 						adjust = () => AdjustToCenterAsync(list, scrollViewer, targetItem);
+						list.ScrollIntoView(targetItem, ScrollIntoViewAlignment.Leading);
 						break;
 					case ScrollToPosition.End:
-						list.ScrollIntoView(targetItem, ScrollIntoViewAlignment.Leading);
 						adjust = () => AdjustToEndAsync(list, scrollViewer, targetItem);
+						list.ScrollIntoView(targetItem, ScrollIntoViewAlignment.Leading);
 						break;
 				}
 
@@ -426,8 +448,8 @@ namespace Microsoft.Maui.Controls.Platform
 			try
 			{
 				scrollViewer.ViewChanged += ViewChanged;
-				scrollViewer.ChangeView(targetHorizontalOffset, targetVerticalOffset, null, false);
-				await tcs.Task;
+				if (scrollViewer.ChangeView(targetHorizontalOffset, targetVerticalOffset, null, false))
+					await tcs.Task;
 			}
 			finally
 			{
