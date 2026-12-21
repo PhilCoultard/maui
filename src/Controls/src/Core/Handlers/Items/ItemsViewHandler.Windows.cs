@@ -25,6 +25,8 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 	{
 		protected CollectionViewSource CollectionViewSource;
 		ScrollViewer _scrollViewer;
+		EventHandler<ScrollViewerViewChangedEventArgs> _scrollViewerViewChanged;
+		int _scrollViewerSubscriptionVersion;
 		FrameworkElement _emptyView;
 		WASDKScrollBarVisibility? _defaultHorizontalScrollVisibility;
 		WASDKScrollBarVisibility? _defaultVerticalScrollVisibility;
@@ -57,13 +59,23 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 		protected override void DisconnectHandler(ListViewBase platformView)
 		{
 			VirtualView.ScrollToRequested -= ScrollToRequested;
-			CleanUpCollectionViewSource(platformView);
+			if (platformView.Items is { } items)
+			{
+				items.VectorChanged -= OnItemsVectorChanged;
+			}
+			ReleaseScrollViewer();
+			CleanUpCollectionViewSource(platformView, disconnecting: true);
 			_formsEmptyView?.Handler?.DisconnectHandler();
 			base.DisconnectHandler(platformView);
 		}
 
 		public static void MapItemsSource(ItemsViewHandler<TItemsView> handler, ItemsView itemsView)
 		{
+			if (itemsView is CollectionView && handler.PlatformView is { } platformView)
+			{
+				ItemContentControl.ClearEstimatedItemSize(platformView);
+			}
+
 			handler.UpdateItemsSource();
 		}
 
@@ -79,6 +91,11 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		public static void MapItemTemplate(ItemsViewHandler<TItemsView> handler, ItemsView itemsView)
 		{
+			if (itemsView is CollectionView && handler.PlatformView is { } platformView)
+			{
+				ItemContentControl.ClearEstimatedItemSize(platformView);
+			}
+
 			handler.UpdateItemTemplate();
 		}
 
@@ -127,13 +144,12 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void OnItemsVectorChanged(global::Windows.Foundation.Collections.IObservableVector<object> sender, global::Windows.Foundation.Collections.IVectorChangedEventArgs @event)
 		{
-			// Use the nullable IViewHandler.VirtualView (not the typed property) for the null
-			// check. The typed VirtualView throws InvalidOperationException if base.VirtualView
-			// is null, which can happen if the handler was disconnected before this event fires.
-			if (((IViewHandler)this).VirtualView is null || ListViewBase is null)
+			// The platform view is cleared before the virtual view when disconnecting.
+			if (((IElementHandler)this).PlatformView is not ListViewBase platformView ||
+				((IElementHandler)this).VirtualView is not TItemsView itemsView)
 				return;
 
-			var mode = VirtualView.ItemsUpdatingScrollMode;
+			var mode = itemsView.ItemsUpdatingScrollMode;
 
 			if (mode != ItemsUpdatingScrollMode.KeepItemsInView && mode != ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
@@ -153,10 +169,14 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// covers the grouped case. For a CarouselView at a non-zero Position, scrolling to
 			// the first item would override the intended initial position and trigger cascading
 			// PositionChanged / CurrentItemChanged events (https://github.com/dotnet/maui/issues/29529).
-			if (isReset && (ItemsView is not CarouselView carouselView || carouselView.Position != 0))
+			if (isReset && (itemsView is not CarouselView carouselView || carouselView.Position != 0))
 			{
 				return;
 			}
+
+			// A CarouselView startup request owns the target even while Position is still zero.
+			if (isReset && IsInitialScrollTargetPending)
+				return;
 
 			// Defer when WinUI may still be mutating the projection (grouped sources, or any
 			// Reset notification) so the scroll runs against a settled state.
@@ -164,14 +184,27 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (shouldDefer)
 			{
-				var dispatcherQueue = PlatformView?.DispatcherQueue;
+				var dispatcherQueue = platformView.DispatcherQueue;
 
 				if (dispatcherQueue is null)
 				{
 					return;
 				}
 
-				dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, ScrollIntoViewIfNeeded);
+				if (isReset)
+				{
+					var source = CollectionViewSource;
+					dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+					{
+						if (ReferenceEquals(((IElementHandler)this).VirtualView, itemsView)
+							&& ReferenceEquals(CollectionViewSource, source)
+							&& !IsInitialScrollTargetPending
+							&& itemsView is CarouselView { Position: 0 })
+							ScrollIntoViewIfNeeded();
+					});
+				}
+				else
+					dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, ScrollIntoViewIfNeeded);
 			}
 			else
 			{
@@ -179,10 +212,13 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
+		private protected virtual bool IsInitialScrollTargetPending => false;
+
 		void ScrollIntoViewIfNeeded()
 		{
 			// Handler may have been disconnected before deferred execution runs
-			if (((IViewHandler)this).VirtualView is null || ListViewBase is null)
+			if (((IElementHandler)this).PlatformView is not ListViewBase platformView ||
+				((IElementHandler)this).VirtualView is not TItemsView itemsView)
 				return;
 
 			var view = CollectionViewSource?.View;
@@ -196,17 +232,17 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			// Re-read the mode here (rather than capturing it from the caller) so the
 			// deferred path picks up the latest value if it changed between enqueue and
 			// drain, and so this helper has no implicit dependency on caller state.
-			var mode = VirtualView.ItemsUpdatingScrollMode;
+			var mode = itemsView.ItemsUpdatingScrollMode;
 
 			if (mode == ItemsUpdatingScrollMode.KeepItemsInView)
 			{
 				// Keeps the first item visible when items are inserted
-				ListViewBase.ScrollIntoView(view[0]);
+				platformView.ScrollIntoView(view[0]);
 			}
 			else if (mode == ItemsUpdatingScrollMode.KeepLastItemInView)
 			{
 				// Keeps the last item visible when items are appended
-				ListViewBase.ScrollIntoView(view[itemsCount - 1], ScrollIntoViewAlignment.Leading);
+				platformView.ScrollIntoView(view[itemsCount - 1], ScrollIntoViewAlignment.Leading);
 			}
 		}
 
@@ -214,32 +250,24 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		protected virtual void CleanUpCollectionViewSource()
 		{
-			CleanUpCollectionViewSource(ListViewBase);
+			CleanUpCollectionViewSource(ListViewBase, disconnecting: false);
 		}
 
-		private void CleanUpCollectionViewSource(ListViewBase platformView)
+		private void CleanUpCollectionViewSource(ListViewBase platformView, bool disconnecting)
 		{
-			if (CollectionViewSource is not null)
-			{
-				if (CollectionViewSource.Source is IDisposable disposableItemTemplateCollection)
-				{
-					disposableItemTemplateCollection.Dispose();
-				}
+			if (!disconnecting)
+				ClearCollectionViewSource();
 
-				if (CollectionViewSource.Source is INotifyCollectionChanged incc)
-				{
-					incc.CollectionChanged -= ItemsChanged;
-				}
-
-				CollectionViewSource.Source = null;
-				CollectionViewSource = null;
-			}
-
-			// Remove all children inside the ItemsSource
+			// Header and footer templates belong to the ListViewBase, not to the ItemsSource.
 			if (VirtualView is not null)
 			{
 				foreach (var item in platformView.GetChildren<ItemContentControl>())
 				{
+					if (!disconnecting && item.IsHeaderOrFooter)
+					{
+						continue;
+					}
+
 					var element = item.GetVisualElement();
 
 					if (element is not null)
@@ -250,15 +278,36 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 				}
 			}
 
-			if (VirtualView?.ItemsSource is null)
-			{
+			if (disconnecting || VirtualView?.ItemsSource is null)
 				platformView.ItemsSource = null;
+
+			// WinUI can still read the projection while detaching it from the list.
+			if (disconnecting)
+				ClearCollectionViewSource();
+		}
+
+		void ClearCollectionViewSource()
+		{
+			if (CollectionViewSource is not { } source)
 				return;
-			}
+
+			if (source.Source is IDisposable disposableItemTemplateCollection)
+				disposableItemTemplateCollection.Dispose();
+
+			if (source.Source is INotifyCollectionChanged incc)
+				incc.CollectionChanged -= ItemsChanged;
+
+			source.Source = null;
+			CollectionViewSource = null;
 		}
 
 		void ItemsChanged(object sender, NotifyCollectionChangedEventArgs e)
 		{
+			if (ListViewBase is FormsGridView formsGridView)
+			{
+				formsGridView.OnItemsChanged(sender, e);
+			}
+
 			UpdateEmptyViewVisibility();
 		}
 
@@ -416,13 +465,40 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			FindScrollViewer(ListViewBase);
 
-			_defaultHorizontalScrollVisibility = null;
-			_defaultVerticalScrollVisibility = null;
+			ResetDefaultScrollBarVisibility();
 
 			UpdateItemTemplate();
 			UpdateItemsSource();
 			UpdateScrollBarVisibility();
 			UpdateEmptyView();
+		}
+
+		private protected void ResetDefaultScrollBarVisibility()
+		{
+			_defaultHorizontalScrollVisibility = null;
+			_defaultVerticalScrollVisibility = null;
+		}
+
+		// Updates only the cached defaults; the control keeps the values the mapper applied last.
+		private protected void SetDefaultScrollBarVisibility(WASDKScrollBarVisibility horizontal, WASDKScrollBarVisibility vertical)
+		{
+			_defaultHorizontalScrollVisibility = horizontal;
+			_defaultVerticalScrollVisibility = vertical;
+		}
+
+		private protected void ReleaseScrollViewer()
+		{
+			if (_scrollViewer is not null)
+			{
+				_scrollViewerSubscriptionVersion++;
+				_scrollViewer.ViewChanged -= _scrollViewerViewChanged;
+				_scrollViewer = null;
+				_scrollViewerViewChanged = null;
+			}
+
+			// The replacement control's ScrollViewer starts at the origin; don't report deltas relative to the old one.
+			_previousHorizontalOffset = 0;
+			_previousVerticalOffset = 0;
 		}
 
 		void RemoveEmptyView()
@@ -442,6 +518,9 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 		void FindScrollViewer(ListViewBase listView)
 		{
+			if (!ReferenceEquals(((IElementHandler)this).PlatformView, listView))
+				return;
+
 			var scrollViewer = listView.GetFirstDescendant<ScrollViewer>();
 
 			if (scrollViewer != null)
@@ -524,20 +603,25 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			if (_scrollViewer != null)
 			{
-				_scrollViewer.ViewChanged -= ScrollViewChanged;
+				_scrollViewer.ViewChanged -= _scrollViewerViewChanged;
 			}
 
 			_scrollViewer = scrollViewer;
-			_scrollViewer.ViewChanged += ScrollViewChanged;
-		}
-
-		void ScrollViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
-		{
-			HandleScroll(_scrollViewer);
+			// Bind the callback to its subscription rather than to WinRT's sender wrapper.
+			var subscriptionVersion = ++_scrollViewerSubscriptionVersion;
+			_scrollViewerViewChanged = (_, _) =>
+			{
+				if (subscriptionVersion == _scrollViewerSubscriptionVersion)
+					HandleScroll(scrollViewer);
+			};
+			_scrollViewer.ViewChanged += _scrollViewerViewChanged;
 		}
 
 		internal void HandleScroll(ScrollViewer scrollViewer)
 		{
+			if (((IElementHandler)this).VirtualView is not TItemsView itemsView)
+				return;
+
 			var itemsViewScrolledEventArgs = new ItemsViewScrolledEventArgs
 			{
 				HorizontalOffset = scrollViewer.HorizontalOffset,
@@ -567,15 +651,20 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 
 			itemsViewScrolledEventArgs = ComputeVisibleIndexes(itemsViewScrolledEventArgs, layoutOrientaton, advancing);
 
-			Element.SendScrolled(itemsViewScrolledEventArgs);
+			SendScrolled(itemsView, itemsViewScrolledEventArgs);
+			if (!ReferenceEquals(((IElementHandler)this).VirtualView, itemsView))
+				return;
 
-			var remainingItemsThreshold = Element.RemainingItemsThreshold;
-			if (remainingItemsThreshold > -1 &&
+			var remainingItemsThreshold = itemsView.RemainingItemsThreshold;
+			if (remainingItemsThreshold > -1 && CollectionViewSource is not null &&
 				ItemCount - 1 - itemsViewScrolledEventArgs.LastVisibleItemIndex <= remainingItemsThreshold)
 			{
-				Element.SendRemainingItemsThresholdReached();
+				itemsView.SendRemainingItemsThresholdReached();
 			}
 		}
+
+		private protected virtual void SendScrolled(TItemsView itemsView, ItemsViewScrolledEventArgs args) =>
+			itemsView.SendScrolled(args);
 
 		protected virtual ItemsViewScrolledEventArgs ComputeVisibleIndexes(ItemsViewScrolledEventArgs args, ItemsLayoutOrientation orientation, bool advancing)
 		{
@@ -683,7 +772,7 @@ namespace Microsoft.Maui.Controls.Handlers.Items
 			}
 		}
 
-		object FindBoundItem(ScrollToRequestEventArgs args)
+		private protected object FindBoundItem(ScrollToRequestEventArgs args)
 		{
 			if (args.Mode == ScrollToMode.Position)
 			{
