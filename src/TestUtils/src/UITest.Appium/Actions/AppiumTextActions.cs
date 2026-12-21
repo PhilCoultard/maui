@@ -1,4 +1,5 @@
-﻿using OpenQA.Selenium.Appium;
+﻿using OpenQA.Selenium;
+using OpenQA.Selenium.Appium;
 using UITest.Core;
 using static System.Net.Mime.MediaTypeNames;
 
@@ -9,6 +10,14 @@ namespace UITest.Appium
 		const string SendKeysCommand = "sendKeys";
 		const string ClearCommand = "clear";
 		const string GetTextCommand = "getText";
+
+		readonly AppiumApp? _app;
+
+		public AppiumTextActions()
+		{
+		}
+
+		internal AppiumTextActions(AppiumApp app) => _app = app;
 
 		readonly List<string> _commands = new()
 		{
@@ -52,7 +61,24 @@ namespace UITest.Appium
 		CommandResponse Clear(IDictionary<string, object> parameters)
 		{
 			var element = GetAppiumElement(parameters["element"]);
-			element?.Clear();
+			if (element is null)
+				return CommandResponse.FailedEmptyResponse;
+
+			try
+			{
+				element.Clear();
+			}
+			catch (UnknownErrorException ex) when (_app?.UsesWinCore == true &&
+				ex.Message.StartsWith("PatternNotSupported: Element does not support ValuePattern.", StringComparison.Ordinal))
+			{
+				// Composite controls such as AutoSuggestBox expose ValuePattern on the inner editor.
+				var editors = element.FindElements(MobileBy.XPath(".//*[@ClassName='TextBox']"));
+				if (editors.Count != 1)
+					throw;
+
+				editors[0].Clear();
+			}
+
 			return CommandResponse.SuccessEmptyResponse;
 		}
 
