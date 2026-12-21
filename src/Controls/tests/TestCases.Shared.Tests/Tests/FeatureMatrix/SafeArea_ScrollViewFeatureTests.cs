@@ -63,12 +63,12 @@ namespace Microsoft.Maui.TestCases.Tests
 		/// </summary>
 		public void ClickScrollViewSafeAreaButton()
 		{
-			var isButtonPresent = App.FindElement("ScrollViewSafeAreaButton");
-			if (isButtonPresent != null)
-			{
-				App.WaitForElement("ScrollViewSafeAreaButton");
-				App.Tap("ScrollViewSafeAreaButton");
-			}
+			const string entryButtonId = "ScrollViewSafeAreaButton";
+			IUIElement? entryButton = null;
+			App.WaitForElement(() => App.FindElement("SafeAreaNoneButton") ?? (entryButton = App.FindElement(entryButtonId)),
+				"Timed out waiting for the SafeArea gallery or its ScrollView page");
+			if (entryButton is not null)
+				App.Tap(entryButtonId);
 		}
 
 		private (int Width, int Height) GetScreenSize()
@@ -1406,6 +1406,37 @@ namespace Microsoft.Maui.TestCases.Tests
 			var rightEdgeAfterScroll = rightRectAfterScroll.X + rightRectAfterScroll.Width;
 			Assert.That(Math.Abs(rightEdgeAfterScroll), Is.EqualTo(screenWidth).Within(1),
 				$"SoftInput: right edge ({rightEdgeAfterScroll}) should be = screenWidth ({screenWidth})");
+
+			App.SetOrientationPortrait();
+			Thread.Sleep(1000);
+			ScrollToTop();
+		}
+#endif
+
+#if TEST_FAILS_ON_ANDROID // Issue Link: https://github.com/dotnet/maui/issues/36770
+		[Test, Order(25)]
+		[Description("SoftInput: landscape left/right are edge-to-edge")]
+		public void Validate_ScrollView_Orientation_SoftInput_Landscape_HorizontalEdges()
+		{
+			ClickScrollViewSafeAreaButton();
+
+			App.WaitForElement("SafeAreaSoftInputButton");
+			App.Tap("SafeAreaSoftInputButton");
+			Assert.That(App.FindElement("SafeAreaEdgesValueLabel").GetText(), Is.EqualTo("SoftInput"));
+
+			App.SetOrientationLandscape();
+			Thread.Sleep(1000);
+
+			var (screenWidth, _) = GetScreenSize();
+
+			var leftRect = App.WaitForElement("LeftEdgeIndicator").GetRect();
+			Assert.That(leftRect.X, Is.EqualTo(0),
+				$"SoftInput: left X ({leftRect.X}) should be 0 (edge-to-edge)");
+
+			var rightRect = App.WaitForElement("RightEdgeIndicator").GetRect();
+			var rightEdge = rightRect.X + rightRect.Width;
+			Assert.That(rightEdge, Is.EqualTo(screenWidth).Within(1),
+				$"SoftInput: right edge ({rightEdge}) should be = screenWidth ({screenWidth})");
 
 			App.SetOrientationPortrait();
 			Thread.Sleep(1000);
