@@ -115,7 +115,7 @@ namespace Microsoft.Maui.Controls
 		public static void OnBindingContextChanged(IImageElement image, VisualElement visualElement)
 		{
 			if (image.Source != null)
-				ImageSource.SetInheritedBindingContextCoalesced(image.Source, visualElement?.BindingContext);
+				BindableObject.SetInheritedBindingContext(image.Source, visualElement?.BindingContext);
 		}
 
 
