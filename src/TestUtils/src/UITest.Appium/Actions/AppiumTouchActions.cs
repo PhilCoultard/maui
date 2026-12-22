@@ -319,6 +319,12 @@ namespace UITest.Appium
 
 			if (sourceAppiumElement != null && destinationAppiumElement != null)
 			{
+				if (_appiumApp.UsesWinCore)
+				{
+					WaitForStablePosition(_appiumApp, sourceAppiumElement);
+					WaitForStablePosition(_appiumApp, destinationAppiumElement);
+				}
+
 				var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 				var sequence = new ActionSequence(touchDevice, 0);
 				sequence.AddAction(touchDevice.CreatePointerMove(sourceAppiumElement, 0, 0, TimeSpan.FromMilliseconds(5)));
@@ -461,12 +467,9 @@ namespace UITest.Appium
 
 		static PointF ElementToClickablePoint(AppiumElement element)
 		{
-			string cpString = element.GetAttribute("ClickablePoint");
-			string[] parts = cpString.Split(',');
-			float x = float.Parse(parts[0]);
-			float y = float.Parse(parts[1]);
-
-			return new PointF(x, y);
+			var location = element.Location;
+			var size = element.Size;
+			return new PointF(location.X + size.Width / 2f, location.Y + size.Height / 2f);
 		}
 
 		// WinCore reports element bounds in screen coordinates, but viewport moves are relative to the window.

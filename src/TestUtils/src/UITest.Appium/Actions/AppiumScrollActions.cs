@@ -329,6 +329,9 @@ namespace UITest.Appium
 		{
 			if (_appiumApp.UsesWinCore && element is not null)
 			{
+				AppiumTouchActions.WaitForStablePosition(_appiumApp, element);
+				// Let Windows process pointer entry before WinCore sends its immediate wheel input.
+				new Actions(driver).MoveToElement(element).Perform();
 				// WinCore reports screen coordinates but adds the window origin to viewport actions.
 				var origin = new WheelInputDevice.ScrollOrigin { Element = element };
 				ScrollWinCoreWheel(driver, origin, startX - endX, startY - endY);

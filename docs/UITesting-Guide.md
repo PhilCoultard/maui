@@ -46,6 +46,13 @@ dotnet build ./src/Provisioning/Provisioning.csproj -t:ProvisionAppium -p:SkipAp
 - For local runs, install Node.js 24 LTS before provisioning, or add the
   downloaded Node.js directory to the test process's `PATH`.
 - Ensure `%USERPROFILE%\AppData\Roaming\npm` is in PATH
+- Windows provisioning applies `eng/scripts/patch-wincore-mouse-input.cjs` to the
+  pinned WinCore driver. Version 3.3.2 repositions the cursor with
+  `SetCursorPos`, which does not trigger WinUI drag recognition in these tests.
+  The workaround injects mouse movement with `SendInput`, using physical-pixel
+  virtual-desktop coordinates. It runs locally and in CI, is idempotent, and fails
+  provisioning for an unsupported version or unexpected implementation. Recheck
+  upstream and update or remove the workaround when upgrading WinCore.
 - WinCore screenshots are cropped to the visible window frame returned by
   `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` before the existing
   title-bar and test-specific crops. The WinCore root rectangle and DWM bounds
@@ -56,6 +63,9 @@ dotnet build ./src/Provisioning/Provisioning.csproj -t:ProvisionAppium -p:SkipAp
 
 Run the Node provisioning regression checks with
 `Invoke-Pester ./src/Provisioning/Provisioning.Tests.ps1`.
+
+Run the WinCore mouse-input workaround checks with
+`node --test ./src/Provisioning/WinCoreMouseInput.test.cjs`.
 
 ### Android-Specific
 

@@ -297,6 +297,11 @@
        <Exec Command="appium driver list --installed" EnvironmentVariables="$(_AppiumEnvironment)" ContinueOnError="true" StandardOutputImportance="normal" />
     </Target>
 
+	<Target Name="PatchWinCoreMouseInput" AfterTargets="ProvisionAppiumDrivers" Condition="'$(IsWindows)' == 'True'">
+		<Exec Command="node &quot;$(MSBuildThisFileDirectory)../../eng/scripts/patch-wincore-mouse-input.cjs&quot; &quot;$(AppiumWinCoreDriverVersion)&quot;"
+				EnvironmentVariables="$(_AppiumEnvironment)" />
+	</Target>
+
 	  <Target Name="InstallAppium" DependsOnTargets="ProvisionAppiumNode">
       <!-- Get the NPM package version for appium if installed -->
       <!-- this uses loglevel error to prevent extra noise in the console output that isn't json -->
