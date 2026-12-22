@@ -658,3 +658,9 @@ static readonly Microsoft.Maui.Controls.CheckBox.ContentProperty -> Microsoft.Ma
 Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.get -> Microsoft.Maui.ClearButtonVisibility
 Microsoft.Maui.Controls.SearchBar.ClearButtonVisibility.set -> void
 ~static readonly Microsoft.Maui.Controls.SearchBar.ClearButtonVisibilityProperty -> Microsoft.Maui.Controls.BindableProperty
+Microsoft.Maui.Controls.Internals.GenericResourceRegistry
+static Microsoft.Maui.Controls.Internals.GenericResourceRegistry.ApplicationResources.get -> Microsoft.Maui.Controls.ResourceDictionary!
+static Microsoft.Maui.Controls.Internals.GenericResourceRegistry.Register(System.Func<Microsoft.Maui.Controls.ResourceDictionary!>! factory, bool isApplication) -> void
+Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute
+Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute.GenericResourcesAttribute(System.Type! type) -> void
+Microsoft.Maui.Controls.Xaml.GenericResourcesAttribute.Type.get -> System.Type!
