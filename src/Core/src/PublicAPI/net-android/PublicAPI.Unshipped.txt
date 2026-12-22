@@ -86,8 +86,6 @@ override Microsoft.Maui.Platform.MauiMaterialButton.OnDraw(Android.Graphics.Canv
 static Microsoft.Maui.Handlers.ViewHandler.MapShowContextFlyout(Microsoft.Maui.IViewHandler! handler, Microsoft.Maui.IView! view, object? args) -> void
 override Microsoft.Maui.Platform.MauiMaterialButton.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
 override Microsoft.Maui.Platform.MauiShapeableImageView.OnFocusChanged(bool gainFocus, Android.Views.FocusSearchDirection direction, Android.Graphics.Rect? previouslyFocusedRect) -> void
-override Microsoft.Maui.Platform.MauiPageControl.OnAttachedToWindow() -> void
-override Microsoft.Maui.Platform.MauiPageControl.OnConfigurationChanged(Android.Content.Res.Configuration? newConfig) -> void
 override Microsoft.Maui.Platform.ContentViewGroup.SetLayerType(Android.Views.LayerType layerType, Android.Graphics.Paint? paint) -> void
 Microsoft.Maui.Handlers.ITriStateCheckboxHandler
 Microsoft.Maui.Handlers.ITriStateCheckboxHandler.PlatformView.get -> Microsoft.Maui.Platform.MauiTriStateCheckBox!
@@ -151,3 +149,4 @@ virtual Microsoft.Maui.Handlers.SearchBarHandler.CancelBulkMappingOnAttachmentCh
 virtual Microsoft.Maui.Handlers.SearchBarHandler2.CancelBulkMappingOnAttachmentChange.get -> bool
 override Microsoft.Maui.Handlers.SearchBarHandler.SetVirtualView(Microsoft.Maui.IView! view) -> void
 override Microsoft.Maui.Handlers.SearchBarHandler2.SetVirtualView(Microsoft.Maui.IView! view) -> void
+Microsoft.Maui.IGraphicsView.MirrorContentForRtl.get -> bool

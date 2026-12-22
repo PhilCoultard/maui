@@ -24,7 +24,7 @@ namespace Microsoft.Maui.Layouts
 
 			FlexLayout.Layout(availableWidth, availableHeight);
 
-			foreach (var child in new LayoutChildEnumerator(FlexLayout))
+			foreach (var child in FlexLayout)
 			{
 				var frame = FlexLayout.GetFlexFrame(child);
 				if (double.IsNaN(frame.X)
@@ -52,7 +52,7 @@ namespace Microsoft.Maui.Layouts
 
 			FlexLayout.Layout(availableWidth, availableHeight);
 
-			foreach (var child in new LayoutChildEnumerator(FlexLayout))
+			foreach (var child in FlexLayout)
 			{
 				if (child.IsCollapsedForMeasure())
 				{
