@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Android.Views;
+using Microsoft.Maui.Controls.Handlers.Items;
 using Microsoft.Maui.Controls.Internals;
 using Microsoft.Maui.Graphics;
 
@@ -17,6 +18,32 @@ namespace Microsoft.Maui.Controls.Platform
 
 		Func<IList<GestureElement>> GetChildElements { get; }
 		Func<View?> GetView { get; }
+
+		public void OnSingleTapUp(MotionEvent release)
+		{
+			if (GetView() is not View { Parent: SelectableItemsView { IsEnabled: true, SelectionMode: not SelectionMode.None } } view ||
+				view is ItemsView ||
+				view.Handler is not IPlatformViewHandler handler ||
+				handler.PlatformView is not { Clickable: false } platformView ||
+				!HasAnyGestures())
+			{
+				return;
+			}
+
+			var touchTarget = handler.ContainerView ?? platformView;
+			float x = release.GetX();
+			float y = release.GetY();
+			if (x < 0 || y < 0 || x >= touchTarget.Width || y >= touchTarget.Height)
+			{
+				return;
+			}
+
+			// A gesture on the template root consumes the touch before the item's native click listener.
+			if (touchTarget.Parent is ItemContentView { Clickable: true } itemContent)
+			{
+				itemContent.ClickOn();
+			}
+		}
 
 		public void OnSingleClick()
 		{
@@ -90,7 +117,7 @@ namespace Microsoft.Maui.Controls.Platform
 		public bool HasAnyGestures()
 		{
 			var view = GetView();
-			return view != null && view.GestureRecognizersOrEmpty.OfType<TapGestureRecognizer>().Any()
+			return view != null && view.GestureRecognizers.OfType<TapGestureRecognizer>().Any()
 								|| GetChildElements().GetChildGesturesFor<TapGestureRecognizer>().Any();
 		}
 
@@ -100,7 +127,7 @@ namespace Microsoft.Maui.Controls.Platform
 			if (view == null)
 				return Enumerable.Empty<TapGestureRecognizer>();
 
-			return view.GestureRecognizersOrEmpty.GetGesturesFor<TapGestureRecognizer>(recognizer => recognizer.NumberOfTapsRequired == count);
+			return view.GestureRecognizers.GetGesturesFor<TapGestureRecognizer>(recognizer => recognizer.NumberOfTapsRequired == count);
 		}
 
 	}
