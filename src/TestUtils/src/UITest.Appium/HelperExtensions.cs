@@ -1,8 +1,8 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.ExceptionServices;
 using System.Drawing;
+using System.Runtime.ExceptionServices;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Appium;
 using OpenQA.Selenium.Appium.Android;
@@ -1786,10 +1786,10 @@ namespace UITest.Appium
 			TapCoordinates(app, x, y, screenRelative: false);
 
 		/// <summary>
-		/// Taps a point from element bounds, which are screen-relative on WinCore.
+		/// Taps a point from element bounds, which are viewport-relative on WinCore.
 		/// </summary>
 		public static void TapElementCoordinates(this IApp app, float x, float y) =>
-			TapCoordinates(app, x, y, screenRelative: true);
+			TapCoordinates(app, x, y, screenRelative: false);
 
 		/// <summary>
 		/// Sends pointer input at the center of an element instead of invoking its accessibility click.
@@ -1976,7 +1976,7 @@ namespace UITest.Appium
 
 		/// <summary>
 		/// Performs a continuous drag gesture between 2 points from element bounds.
-		/// On WinCore these points are screen-relative; use <see cref="DragViewportCoordinates"/> for viewport-relative points.
+		/// On WinCore these points are viewport-relative, just like <see cref="DragViewportCoordinates"/>.
 		/// </summary>
 		/// <param name="app">Represents the main gateway to interact with an app.</param>
 		/// <param name="fromX">The x coordinate to start dragging from.</param>
@@ -1984,7 +1984,7 @@ namespace UITest.Appium
 		/// <param name="toX">The x coordinate to drag to.</param>
 		/// <param name="toY">The y coordinate to drag to.</param>
 		public static void DragCoordinates(this IApp app, float fromX, float fromY, float toX, float toY) =>
-			DragCoordinates(app, fromX, fromY, toX, toY, viewportRelative: false);
+			DragCoordinates(app, fromX, fromY, toX, toY, viewportRelative: true);
 
 		/// <summary>
 		/// Performs a continuous drag gesture between two points relative to the viewport.

@@ -124,7 +124,7 @@ namespace UITest.Appium
 
 				// All is not lost; we can figure out the location of the element in in the application window and Tap in that spot
 				PointF p = ElementToClickablePoint(element);
-				return TapCoordinates(p.X, p.Y, screenRelative: true);
+				return TapCoordinates(p.X, p.Y);
 			}
 		}
 
@@ -236,6 +236,8 @@ namespace UITest.Appium
 				return CommandResponse.FailedEmptyResponse;
 			}
 
+			WaitForStablePosition(_appiumApp, element);
+
 			var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 			var sequence = new ActionSequence(touchDevice, 0);
 			sequence.AddAction(touchDevice.CreatePointerMove(element, 0, 0, TimeSpan.FromMilliseconds(5)));
@@ -275,6 +277,13 @@ namespace UITest.Appium
 				return CommandResponse.FailedEmptyResponse;
 			}
 
+			if (_appiumApp.UsesWinCore)
+			{
+				WaitForStablePosition(_appiumApp, element);
+				var center = ElementToClickablePoint(element);
+				return TouchAndHoldCoordinates(center.X, center.Y);
+			}
+
 			var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 			var longPress = new ActionSequence(touchDevice, 0);
 
@@ -300,6 +309,12 @@ namespace UITest.Appium
 
 		CommandResponse TouchAndHoldCoordinates(float x, float y)
 		{
+			if (_appiumApp.UsesWinCore)
+			{
+				WindowsTouchInput.TouchAndHold(_appiumApp.Driver, x, y);
+				return CommandResponse.SuccessEmptyResponse;
+			}
+
 			var (touchDevice, button) = CreateSinglePointer(_appiumApp);
 			var touchAndHoldCoordinates = new ActionSequence(touchDevice, 0);
 
@@ -472,7 +487,7 @@ namespace UITest.Appium
 			return new PointF(location.X + size.Width / 2f, location.Y + size.Height / 2f);
 		}
 
-		// WinCore reports element bounds in screen coordinates, but viewport moves are relative to the window.
+		// Only explicitly screen-relative input needs the WinCore window origin.
 		Point GetViewportOrigin(bool screenRelative) =>
 			screenRelative && _appiumApp.UsesWinCore ? _appiumApp.Driver.Manage().Window.Position : Point.Empty;
 

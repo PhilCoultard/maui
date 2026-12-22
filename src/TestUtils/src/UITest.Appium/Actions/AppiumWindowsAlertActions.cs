@@ -43,8 +43,12 @@ public class AppiumWindowsAlertActions : ICommandExecutionGroup
 	{
 		// WinCore's XPath tree does not expose WinAppDriver's IsModal attribute.
 		var selector = _appiumApp.UsesWinCore
-			? "//*[@ClassName='ContentDialog' and @IsOffscreen='false'] | " +
-				"//*[@ClassName='FlyoutPresenter' and @IsOffscreen='false'][.//*[@AutomationId='ActionSheetTitle']]"
+			? "//*[@ClassName='ContentDialog' and translate(@IsOffscreen,'FALSE','false')='false'] | " +
+				"//*[@ClassName='Popup' and translate(@IsOffscreen,'FALSE','false')='false']" +
+				"[.//*[@AutomationId='ContentScrollViewer']]" +
+				"[.//*[@AutomationId='PrimaryButton' or @AutomationId='SecondaryButton' or @AutomationId='CloseButton']] | " +
+				"//*[(@ClassName='Flyout' or @ClassName='FlyoutPresenter') and translate(@IsOffscreen,'FALSE','false')='false']" +
+				"[.//*[@AutomationId='ActionSheetTitle']]"
 			: "//Window[@ClassName=\"Popup\"][@IsModal=\"True\"]";
 		var result = _appiumApp.Driver.FindElements(By.XPath(selector));
 

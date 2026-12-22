@@ -15,7 +15,7 @@ namespace UITest.NUnit.Tests;
 
 public class WindowsTouchActionsTests
 {
-	[TestCase("Wincore", "mouse", true, 100, 150)]
+	[TestCase("Wincore", "mouse", true, 300, 250)]
 	[TestCase("Wincore", "mouse", false, 300, 250)]
 	[TestCase("Windows", "touch", true, 300, 250)]
 	[TestCase("Windows", "touch", false, 300, 250)]
@@ -44,7 +44,7 @@ public class WindowsTouchActionsTests
 	}
 
 	[Test]
-	public void TapElementUsesScreenBoundsInAnOffsetWinCoreWindow()
+	public void TapElementUsesViewportBoundsInAnOffsetWinCoreWindow()
 	{
 		var config = new Config();
 		config.SetProperty("TestDevice", TestDevice.Windows);
@@ -53,7 +53,7 @@ public class WindowsTouchActionsTests
 		{
 			NativeHit = true,
 			WindowBounds = new(448, 172, 1024, 736),
-			FixedElementBounds = new(468, 202, 200, 80),
+			FixedElementBounds = new(20, 30, 200, 80),
 		};
 		using var app = new AppiumWindowsApp(driver, config);
 
@@ -64,7 +64,34 @@ public class WindowsTouchActionsTests
 		Assert.That((move.GetProperty("x").GetInt32(), move.GetProperty("y").GetInt32()), Is.EqualTo((120, 70)));
 	}
 
-	[TestCase("Wincore", 256, 150)]
+	[Test]
+	public void FailedWinCoreClickFallsBackToViewportCoordinates()
+	{
+		var config = new Config();
+		config.SetProperty("TestDevice", TestDevice.Windows);
+		config.SetProperty("AutomationName", "Wincore");
+		using var driver = new RecordingWindowsDriver
+		{
+			NativeHit = true,
+			ClickFails = true,
+			WindowBounds = new(448, 172, 1024, 736),
+			FixedElementBounds = new(20, 30, 200, 80),
+		};
+		using var app = new AppiumWindowsApp(driver, config);
+
+		var result = new AppiumTouchActions(app).Execute("tap", new Dictionary<string, object>
+		{
+			["element"] = new AppiumElement(driver, "target"),
+		});
+
+		Assert.That(result.Result, Is.EqualTo(CommandResponseResult.Success));
+		Assert.That(driver.Clicks, Is.EqualTo(1));
+		var move = driver.Actions[0].GetProperty("actions")[0];
+		Assert.That(move.GetProperty("origin").GetString(), Is.EqualTo("viewport"));
+		Assert.That((move.GetProperty("x").GetInt32(), move.GetProperty("y").GetInt32()), Is.EqualTo((120, 70)));
+	}
+
+	[TestCase("Wincore", 456, 250)]
 	[TestCase("Windows", 456, 250)]
 	public void SearchBarClearTapUsesElementCoordinates(string automationName, int expectedX, int expectedY)
 	{
@@ -82,7 +109,7 @@ public class WindowsTouchActionsTests
 		Assert.That(move.GetProperty("y").GetInt32(), Is.EqualTo(expectedY));
 	}
 
-	[TestCase("Wincore", false, 100, 150, 150, 190)]
+	[TestCase("Wincore", false, 300, 250, 350, 290)]
 	[TestCase("Wincore", true, 10, 500, 10, 200)]
 	[TestCase("Windows", false, 300, 250, 350, 290)]
 	[TestCase("Windows", true, 10, 500, 10, 200)]
@@ -353,23 +380,41 @@ public class WindowsTouchActionsTests
 		Assert.That(driver.Queries.Select(query => query.Using), Is.EqualTo(new[] { "accessibility id", "xpath" }));
 	}
 
-	[TestCase("Wincore")]
-	[TestCase("Windows")]
-	public void WindowsAlertLookupFindsOnlyTheActiveAlertAndActionSheet(string automationName)
+	[TestCase("Wincore", "false", "FlyoutPresenter")]
+	[TestCase("Wincore", "False", "FlyoutPresenter")]
+	[TestCase("Wincore", "false", "Flyout")]
+	[TestCase("Wincore", "False", "Flyout")]
+	[TestCase("Windows", "False", "Flyout")]
+	public void WindowsAlertLookupFindsOnlyTheActiveAlertAndActionSheet(string automationName, string visible, string flyoutClass)
 	{
 		var config = new Config();
 		config.SetProperty("TestDevice", TestDevice.Windows);
 		config.SetProperty("AutomationName", automationName);
 		using var driver = new RecordingWindowsDriver
 		{
-			XPathTree = XDocument.Parse(automationName == "Wincore" ? """
+			XPathTree = XDocument.Parse(automationName == "Wincore" ? $$"""
 				<Window>
 					<Pane ClassName="ContentDialog" IsOffscreen="true" AutomationId="inactive-alert" />
-					<Pane ClassName="ContentDialog" IsOffscreen="false" AutomationId="active-alert" />
-					<Pane ClassName="FlyoutPresenter" IsOffscreen="false" AutomationId="ordinary-flyout" />
-					<Pane ClassName="FlyoutPresenter" IsOffscreen="false" AutomationId="active-sheet">
+					<Pane ClassName="ContentDialog" IsOffscreen="True" AutomationId="inactive-alert-uppercase" />
+					<Pane ClassName="ContentDialog" IsOffscreen="{{visible}}" AutomationId="active-alert" />
+					<Window ClassName="Popup" IsOffscreen="{{visible}}" AutomationId="empty-popup" />
+					<Window ClassName="Popup" IsOffscreen="True" AutomationId="inactive-popup">
+						<Pane AutomationId="ContentScrollViewer" />
+						<Button AutomationId="SecondaryButton" />
+					</Window>
+					<Window ClassName="Popup" IsOffscreen="{{visible}}" AutomationId="active-popup">
+						<Pane AutomationId="ContentScrollViewer" />
+						<Button AutomationId="SecondaryButton" />
+					</Window>
+					<Pane ClassName="{{flyoutClass}}" IsOffscreen="{{visible}}" AutomationId="ordinary-flyout" />
+					<Pane ClassName="{{flyoutClass}}" IsOffscreen="True" AutomationId="inactive-sheet">
 						<Text AutomationId="ActionSheetTitle" />
 					</Pane>
+					<Window ClassName="Popup" IsOffscreen="True" AutomationId="sheet-popup">
+						<Pane ClassName="{{flyoutClass}}" IsOffscreen="{{visible}}" AutomationId="active-sheet">
+							<Text AutomationId="ActionSheetTitle" />
+						</Pane>
+					</Window>
 				</Window>
 				""" : """
 				<Window>
@@ -381,8 +426,11 @@ public class WindowsTouchActionsTests
 		};
 		using var app = new AppiumWindowsApp(driver, config);
 
-		Assert.That(app.GetAlerts(), Has.Count.EqualTo(2));
-		Assert.That(driver.XPathMatches, Is.EqualTo(new[] { "active-alert", "active-sheet" }));
+		var expected = automationName == "Wincore"
+			? new[] { "active-alert", "active-popup", "active-sheet" }
+			: new[] { "active-alert", "active-sheet" };
+		Assert.That(app.GetAlerts(), Has.Count.EqualTo(expected.Length));
+		Assert.That(driver.XPathMatches, Is.EqualTo(expected));
 	}
 
 	[TestCase(TestDevice.Windows, "Windows")]
@@ -448,6 +496,7 @@ public class WindowsTouchActionsTests
 		public int RectReads { get; private set; }
 		public int Clicks { get; private set; }
 		public bool NativeHit { get; set; }
+		public bool ClickFails { get; init; }
 		public int EditorCount { get; init; }
 		public string ElementClass { get; init; }
 		public XDocument XPathTree { get; init; }
@@ -486,7 +535,11 @@ public class WindowsTouchActionsTests
 				value = new Dictionary<string, object> { ["x"] = (long)rect.X, ["y"] = (long)rect.Y, ["width"] = (long)rect.Width, ["height"] = (long)rect.Height };
 			}
 			else if (driverCommandToExecute == DriverCommand.ClickElement)
+			{
 				Clicks++;
+				if (ClickFails)
+					throw new ElementNotInteractableException("The element does not support an accessibility click.");
+			}
 			else if (driverCommandToExecute == DriverCommand.Actions)
 				Actions = JsonSerializer.SerializeToElement(parameters["actions"]);
 			else if (driverCommandToExecute == DriverCommand.Screenshot)

@@ -53,6 +53,19 @@ dotnet build ./src/Provisioning/Provisioning.csproj -t:ProvisionAppium -p:SkipAp
   virtual-desktop coordinates. It runs locally and in CI, is idempotent, and fails
   provisioning for an unsupported version or unexpected implementation. Recheck
   upstream and update or remove the workaround when upgrading WinCore.
+- WinCore 3.3.2 supports mouse, but not touch, W3C pointer actions. The shared
+  `TouchAndHold` helper uses Windows touch injection so existing XAML `Holding`
+  handlers receive real touch input. It temporarily sets per-monitor DPI
+  awareness on the calling thread to interpret physical-pixel coordinates
+  correctly, then restores the previous context. Run the test runner and Appium
+  on the same interactive Windows desktop; native injection failures are reported
+  explicitly. Other platforms keep their existing long-press implementation.
+- Windows alert lookup recognizes WinCore's visible `ContentDialog`, dialog
+  `Popup`, and action-sheet `Flyout`/`FlyoutPresenter` containers, accepting both
+  `False` and `false` visibility values. Popup dialog markers and the action-sheet
+  title distinguish dialogs from unrelated popups. After dismissal, wait for the
+  result label as well as popup removal: the result can arrive after the dialog
+  leaves the accessibility tree.
 - WinCore screenshots are cropped to the visible window frame returned by
   `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)` before the existing
   title-bar and test-specific crops. The WinCore root rectangle and DWM bounds

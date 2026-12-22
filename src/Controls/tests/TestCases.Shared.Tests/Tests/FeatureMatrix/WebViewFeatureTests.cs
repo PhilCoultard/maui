@@ -465,7 +465,7 @@ public class WebViewFeatureTests : _GalleryUITest
 		App.WaitForNoElement(FindVisibleWebView);
 	}
 
-#if TEST_FAILS_ON_WINDOWS
+#if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/42194
 	[Test, Order(17)]
 	public void WebView_CombineShadowAndIsVisibleFalse_VerifyWebViewHiddenRegardlessOfShadow()
 	{
@@ -527,7 +527,7 @@ public class WebViewFeatureTests : _GalleryUITest
 		VerifyJavaScriptTitle("Navigation Test - Page 2");
 	}
 
-#if TEST_FAILS_ON_WINDOWS
+#if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/42194
 	[Test, Order(21)]
 	public void WebView_ReopenOptions_VerifyCookiesVisibilityAndShadowReset()
 	{
@@ -585,7 +585,7 @@ public class WebViewFeatureTests : _GalleryUITest
 		NavigateAndWait(useBundledPages || Device == TestDevice.Mac ? "FollowFirstLinkButton" : "Go to Page 2 (Example.com)");
 	}
 
-#if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/29812	
+#if TEST_FAILS_ON_WINDOWS // Issue Link: https://github.com/dotnet/maui/issues/42194
 	[Test, Order(23)]
 	public void VerifyWebViewWithShadow()
 	{
