@@ -518,7 +518,7 @@ $$"""
 		}
 	}
 
-	internal static void PrepareTree(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false)
+	static void Visit(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false)
 	{
 		rootnode.Accept(new XamlNodeVisitor((node, parent) => node.Parent = parent), null); //set parents for {StaticResource}
 		XDataTypeResolver.Precompute(rootnode, visitorContext);
@@ -529,11 +529,6 @@ $$"""
 		rootnode.Accept(new SimplifyTypeExtensionVisitor(), null);
 		if (!string.IsNullOrEmpty(visitorContext.ProjectItem.TargetFramework))
 			rootnode.Accept(new SimplifyOnPlatformVisitor(visitorContext.ProjectItem.TargetFramework), null);
-	}
-
-	static void Visit(RootNode rootnode, SourceGenContext visitorContext, bool useDesignProperties = false)
-	{
-		PrepareTree(rootnode, visitorContext, useDesignProperties);
 		rootnode.Accept(new InferOnIdiomTypeArgumentsVisitor(visitorContext), null);
 		// Eagerly created styles still apply to mismatched elements, so the warning only holds for trimmable styles.
 		if (visitorContext.ProjectItem.TrimmableStyles)
