@@ -22,7 +22,7 @@ namespace Microsoft.Maui.Controls
 	[ContentProperty(nameof(IndicatorLayout))]
 	[DebuggerDisplay("{GetDebuggerDisplay(), nq}")]
 	[ElementHandler(typeof(IndicatorViewHandler))]
-	public partial class IndicatorView : TemplatedView, ITemplatedIndicatorView, IIndicatorViewShapeHint
+	public partial class IndicatorView : TemplatedView, ITemplatedIndicatorView
 	{
 		const int DefaultPadding = 4;
 
@@ -329,8 +329,6 @@ namespace Microsoft.Maui.Controls
 		Paint IIndicatorView.IndicatorColor => IndicatorColor?.AsPaint();
 		Paint IIndicatorView.SelectedIndicatorColor => SelectedIndicatorColor?.AsPaint();
 		IShape IIndicatorView.IndicatorsShape => IndicatorsShape == IndicatorShape.Square ? new Shapes.Rectangle() : new Shapes.Ellipse();
-		// Subclasses may reimplement IIndicatorView.IndicatorsShape.
-		bool? IIndicatorViewShapeHint.IsCircle => GetType() == typeof(IndicatorView) ? IndicatorsShape != IndicatorShape.Square : null;
 		Maui.ILayout ITemplatedIndicatorView.IndicatorsLayoutOverride => (IndicatorTemplate != null) ? IndicatorLayout as Maui.ILayout : null;
 
 		int IIndicatorView.Position

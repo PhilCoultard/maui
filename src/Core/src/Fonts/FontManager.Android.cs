@@ -48,8 +48,7 @@ namespace Microsoft.Maui
 			if (font == Font.Default || (font.Weight == FontWeight.Regular && string.IsNullOrEmpty(font.Family) && font.Slant == FontSlant.Default))
 				return DefaultTypeface;
 
-			return _typefaces.GetOrAdd((font.Family, font.Weight, font.Slant != FontSlant.Default),
-				static (fontData, manager) => manager.CreateTypeface(fontData), this);
+			return _typefaces.GetOrAdd((font.Family, font.Weight, font.Slant != FontSlant.Default), CreateTypeface);
 		}
 
 		/// <inheritdoc/>

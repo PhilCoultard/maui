@@ -201,21 +201,8 @@ namespace Microsoft.Maui.Controls
 
 		public static implicit operator ImageSource(string source)
 		{
-			return FromFileOrUri(source);
-		}
-
-		// Absolute URIs always contain a scheme delimiter. Skipping Uri.TryCreate for plain
-		// file names avoids allocating the UriFormatException it creates internally on failure.
-		// Strings without ':' can only parse as implicit file paths, which are loaded as files anyway.
-		internal static ImageSource FromFileOrUri(string source)
-		{
-			if (source is not null && source.IndexOf(':', StringComparison.Ordinal) >= 0
-				&& Uri.TryCreate(source, UriKind.Absolute, out Uri uri) && uri.Scheme != "file")
-			{
-				return FromUri(uri);
-			}
-
-			return FromFile(source);
+			Uri uri;
+			return Uri.TryCreate(source, UriKind.Absolute, out uri) && uri.Scheme != "file" ? FromUri(uri) : FromFile(source);
 		}
 
 		public static implicit operator ImageSource(Uri uri)
@@ -261,38 +248,7 @@ namespace Microsoft.Maui.Controls
 
 		protected void OnSourceChanged()
 		{
-			if (_sourceChangeDeferrals > 0)
-			{
-				_hasDeferredSourceChange = true;
-				return;
-			}
-
 			_weakEventManager.HandleEvent(this, EventArgs.Empty, nameof(SourceChanged));
-		}
-
-		int _sourceChangeDeferrals;
-		bool _hasDeferredSourceChange;
-
-		/// <summary>
-		/// Applies an inherited binding context and raises <see cref="SourceChanged"/> at most once,
-		/// after all the bindings were applied, so that consumers don't load intermediate sources
-		/// (for example the new glyph with the old color) when several bound properties change together.
-		/// </summary>
-		internal static void SetInheritedBindingContextCoalesced(ImageSource source, object context)
-		{
-			source._sourceChangeDeferrals++;
-			try
-			{
-				SetInheritedBindingContext(source, context);
-			}
-			finally
-			{
-				if (--source._sourceChangeDeferrals == 0 && source._hasDeferredSourceChange)
-				{
-					source._hasDeferredSourceChange = false;
-					source.OnSourceChanged();
-				}
-			}
 		}
 
 		internal event EventHandler SourceChanged
