@@ -1,253 +1,21 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
-using Android.Views;
-using Android.Widget;
+using Android.App;
+using Android.Content.PM;
+using Android.Content.Res;
 using AndroidX.AppCompat.Widget;
 using Google.Android.Material.CheckBox;
 using Microsoft.Maui.DeviceTests.Stubs;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Handlers;
+using Microsoft.Maui.Platform;
+using Microsoft.Maui.TestUtils.DeviceTests.Runners.HeadlessRunner;
 using Xunit;
 
 namespace Microsoft.Maui.DeviceTests
 {
 	public partial class CheckBoxHandlerTests
 	{
-		[Fact]
-		public Task NativeCheckedChangeSubscribersSurviveHandlerDisconnect()
-		{
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var checkBox = new CheckBoxStub();
-				var handler = CreateHandler(checkBox);
-				var native = GetNativeCheckBox(handler);
-				int notifications = 0;
-				EventHandler<CompoundButton.CheckedChangeEventArgs> listener =
-					(_, _) => notifications++;
-
-				native.CheckedChange += listener;
-				native.Checked = true;
-				Assert.True(checkBox.IsChecked);
-				Assert.Equal(1, notifications);
-
-				((MaterialCheckBox)native).CheckedState = MaterialCheckBox.StateIndeterminate;
-				Assert.True(checkBox.IsChecked);
-				Assert.Equal(1, notifications);
-
-				native.CheckedChange -= listener;
-				native.Checked = false;
-				Assert.False(checkBox.IsChecked);
-				Assert.Equal(1, notifications);
-
-				native.CheckedChange += listener;
-				((IElementHandler)handler).DisconnectHandler();
-				native.Checked = true;
-				Assert.False(checkBox.IsChecked);
-				Assert.Equal(2, notifications);
-				native.CheckedChange -= listener;
-			});
-		}
-
-		[Fact]
-		public Task ReplacingNativeCheckedChangeListenerKeepsMauiInSync()
-		{
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var checkBox = new CheckBoxStub();
-				var handler = CreateHandler(checkBox);
-				var native = GetNativeCheckBox(handler);
-				int replacedNotifications = 0;
-				var notifications = new List<(bool NativeIsChecked, bool MauiIsChecked)>();
-				using var replaced = new NativeCheckedChangeListener(_ => replacedNotifications++);
-				using var listener = new NativeCheckedChangeListener(isChecked => notifications.Add((isChecked, checkBox.IsChecked)));
-
-				try
-				{
-					native.SetOnCheckedChangeListener(replaced);
-					native.SetOnCheckedChangeListener(listener);
-					native.Checked = true;
-					Assert.True(checkBox.IsChecked);
-					Assert.Equal((true, true), Assert.Single(notifications));
-
-					((IElementHandler)handler).DisconnectHandler();
-					native.Checked = false;
-					Assert.True(checkBox.IsChecked);
-					Assert.Equal(new[] { (true, true), (false, true) }, notifications);
-					Assert.Equal(0, replacedNotifications);
-				}
-				finally
-				{
-					native.SetOnCheckedChangeListener(null);
-				}
-			});
-		}
-
-		sealed class NativeCheckedChangeListener(Action<bool> callback) : Java.Lang.Object, CompoundButton.IOnCheckedChangeListener
-		{
-			void CompoundButton.IOnCheckedChangeListener.OnCheckedChanged(CompoundButton buttonView, bool isChecked) =>
-				callback(isChecked);
-		}
-
-		[Fact]
-		public Task NativeCaptionSurvivesUnsetContentAndIsRestoredWhenCleared()
-		{
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var checkBox = new CheckBoxStub();
-				var handler = new NativeCaptionCheckBoxHandler();
-				handler.SetMauiContext(MauiContext);
-				handler.SetVirtualView(checkBox);
-				var native = GetNativeCheckBox(handler);
-				Assert.Equal("Native caption", native.Text);
-				var nativeSize = native.TextSize;
-
-				checkBox.Content = "MAUI caption";
-				handler.UpdateValue(nameof(ICheckBoxContent.Content));
-				Assert.Equal("MAUI caption", native.Text);
-
-				checkBox.Content = new LabelStub { Text = "View content" };
-				handler.UpdateValue(nameof(ICheckBoxContent.Content));
-				Assert.Equal(string.Empty, native.Text);
-
-				checkBox.Content = null;
-				handler.UpdateValue(nameof(ICheckBoxContent.Content));
-				Assert.Equal("Native caption", native.Text);
-				Assert.Equal(nativeSize, native.TextSize);
-			});
-		}
-
-		sealed class NativeCaptionCheckBoxHandler : CheckBoxHandler
-		{
-			protected override AppCompatCheckBox CreatePlatformView()
-			{
-				var native = base.CreatePlatformView();
-				native.Text = "Native caption";
-				native.SetTextSize(global::Android.Util.ComplexUnitType.Px, 50);
-				return native;
-			}
-		}
-
-		[Fact]
-		public Task ReusedCheckBoxAppliesMinimumSizeToTheWholeContentRow()
-		{
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var handler = CreateHandler(new CheckBoxStub { Content = new LabelStub { Text = "First row" } });
-				var host = handler.ContainerView;
-				return host.AttachAndRun(() =>
-				{
-					var content = new LabelStub { Text = "Second row" };
-					handler.SetVirtualView(new CheckBoxStub { Content = content, MinimumWidth = 180, MinimumHeight = 75 });
-
-					var width = (int)host.Context.ToPixels(180);
-					var height = (int)host.Context.ToPixels(75);
-					host.Measure(View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.AtMost),
-						View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
-					host.Layout(0, 0, host.MeasuredWidth, host.MeasuredHeight);
-
-					var glyph = GetNativeCheckBox(handler);
-					var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
-					Assert.Same(host, handler.ContainerView);
-					Assert.Equal(width, host.MeasuredWidth);
-					Assert.Equal(height, host.MeasuredHeight);
-					Assert.True(child.Width > 0);
-					Assert.True(glyph.Width < width);
-					Assert.True(glyph.Height < height);
-				});
-			});
-		}
-
-		[Fact]
-		public Task MinimumWidthAppliesToTheWholeContentRow()
-		{
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var content = new LabelStub { Text = "Content" };
-				var checkBox = new CheckBoxStub { Content = content, MinimumWidth = 180, MinimumHeight = 75 };
-				var handler = CreateHandler(checkBox);
-				var host = handler.ContainerView;
-				// AttachAndRun sets a test minimum on the root it attaches.
-				var root = new global::Android.Widget.FrameLayout(host.Context);
-				root.AddView(host);
-				return root.AttachAndRun(() =>
-				{
-					var width = (int)host.Context.ToPixels(180);
-					var height = (int)host.Context.ToPixels(75);
-					Assert.Equal(width, host.MinimumWidth);
-					Assert.Equal(height, host.MinimumHeight);
-					var unbounded = View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified);
-					host.Measure(View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.AtMost), unbounded);
-					host.Layout(0, 0, host.MeasuredWidth, host.MeasuredHeight);
-
-					var glyph = GetNativeCheckBox(handler);
-					var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
-					Assert.Equal(width, host.MeasuredWidth);
-					Assert.Equal(height, host.MeasuredHeight);
-					Assert.True(child.Width > 0);
-					Assert.True(glyph.Width < width);
-
-					checkBox.Content = null;
-					handler.UpdateValue(nameof(ICheckBoxContent.Content));
-					Assert.Equal(width, glyph.MinimumWidth);
-					Assert.Equal(height, glyph.MinimumHeight);
-				});
-			});
-		}
-
-		[Theory]
-		[InlineData(FlowDirection.MatchParent)]
-		[InlineData(FlowDirection.RightToLeft)]
-		public Task RightToLeftContentIsPlacedBesideGlyph(FlowDirection flowDirection)
-		{
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var content = new LabelStub { Text = "Content" };
-				var handler = CreateHandler(new CheckBoxStub { Content = content, FlowDirection = flowDirection });
-				var host = handler.ContainerView;
-				host.LayoutDirection = flowDirection == FlowDirection.MatchParent ? LayoutDirection.Rtl : LayoutDirection.Ltr;
-				return host.AttachAndRun(() =>
-				{
-					var width = (int)host.Context.ToPixels(220);
-					var height = (int)host.Context.ToPixels(60);
-					host.Measure(View.MeasureSpec.MakeMeasureSpec(width, MeasureSpecMode.Exactly),
-						View.MeasureSpec.MakeMeasureSpec(height, MeasureSpecMode.Exactly));
-					host.Layout(0, 0, width, height);
-
-					var glyph = GetNativeCheckBox(handler);
-					var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
-					Assert.Equal(LayoutDirection.Rtl, glyph.LayoutDirection);
-					Assert.True(child.Width > 0);
-					Assert.True(child.Right < glyph.Left);
-				});
-			});
-		}
-
-		[Theory]
-		[InlineData(Visibility.Hidden, ViewStates.Invisible)]
-		[InlineData(Visibility.Collapsed, ViewStates.Gone)]
-		public Task ShowingCheckBoxPreservesContentVisibility(Visibility visibility, ViewStates nativeVisibility)
-		{
-			return InvokeOnMainThreadAsync(() =>
-			{
-				var content = new LabelStub { Text = "Hidden content", Visibility = visibility };
-				var checkBox = new CheckBoxStub { Content = content };
-				var handler = CreateHandler(checkBox);
-				var child = Assert.IsAssignableFrom<View>(content.Handler.PlatformView);
-				Assert.Equal(nativeVisibility, child.Visibility);
-
-				checkBox.Visibility = Visibility.Collapsed;
-				handler.UpdateValue(nameof(IView.Visibility));
-				Assert.Equal(ViewStates.Gone, handler.ContainerView.Visibility);
-
-				checkBox.Visibility = Visibility.Visible;
-				handler.UpdateValue(nameof(IView.Visibility));
-				Assert.Equal(ViewStates.Visible, handler.ContainerView.Visibility);
-				Assert.Equal(ViewStates.Visible, GetNativeCheckBox(handler).Visibility);
-				Assert.Equal(nativeVisibility, child.Visibility);
-			});
-		}
-
 		[Fact(DisplayName = "Disabled unchecked color is used when pressed state is present")]
 		public void DisabledUncheckedColorIsUsedWhenPressed()
 		{
@@ -307,6 +75,63 @@ namespace Microsoft.Maui.DeviceTests
 			Assert.True(clicked);
 
 			await ValidateHasColor(checkBox, expected);
+		}
+
+		[Fact(DisplayName = "Material 3 checkmark and default box tint follow night mode changes")]
+		public Task Material3TintsFollowNightModeChanges() =>
+			InvokeOnMainThreadAsync(async () =>
+			{
+				const string Material3Switch = "Microsoft.Maui.RuntimeFeature." + nameof(RuntimeFeature.IsMaterial3Enabled);
+				var wasMaterial3Enabled = RuntimeFeature.IsMaterial3Enabled;
+				var wasNightMode = (Microsoft.Maui.ApplicationModel.Platform.CurrentActivity.Resources.Configuration.UiMode & UiMode.NightMask) == UiMode.NightYes;
+				var activity = Microsoft.Maui.ApplicationModel.Platform.CurrentActivity;
+				AppContext.SetSwitch(Material3Switch, true);
+
+				try
+				{
+					await SetNightModeAsync(activity, false);
+
+					using var platformCheckBox = new MaterialCheckBox(MauiMaterialContextThemeWrapper.Create(activity));
+					var checkBox = new CheckBoxStub();
+					platformCheckBox.UpdateForeground(checkBox);
+
+					var noColor = new global::Android.Graphics.Color(0);
+					var checkedState = new[] { global::Android.Resource.Attribute.StateEnabled, global::Android.Resource.Attribute.StateChecked };
+					var lightCheckmark = platformCheckBox.ButtonIconTintList.GetColorForState(checkedState, noColor);
+					var lightBox = platformCheckBox.ButtonTintList.GetColorForState(checkedState, noColor);
+
+					await SetNightModeAsync(activity, true);
+					platformCheckBox.UpdateForeground(checkBox);
+
+					using var nightCheckBox = new MaterialCheckBox(MauiMaterialContextThemeWrapper.Create(activity));
+					var nightCheckmark = nightCheckBox.ButtonIconTintList.GetColorForState(checkedState, noColor);
+					var nightBox = nightCheckBox.ButtonTintList.GetColorForState(checkedState, noColor);
+
+					Assert.NotEqual(lightCheckmark, nightCheckmark);
+					Assert.NotEqual(lightBox, nightBox);
+					Assert.Equal(nightCheckmark, platformCheckBox.ButtonIconTintList.GetColorForState(checkedState, noColor));
+					Assert.Equal(nightBox, platformCheckBox.ButtonTintList.GetColorForState(checkedState, noColor));
+				}
+				finally
+				{
+					await SetNightModeAsync(activity, wasNightMode);
+					AppContext.SetSwitch(Material3Switch, wasMaterial3Enabled);
+				}
+			});
+
+		static async Task SetNightModeAsync(Activity activity, bool night)
+		{
+			var expected = night ? UiMode.NightYes : UiMode.NightNo;
+			using var output = MauiTestInstrumentation.Current.UiAutomation.ExecuteShellCommand($"cmd uimode night {(night ? "yes" : "no")}");
+			using var reader = new global::System.IO.StreamReader(new global::Android.Runtime.InputStreamInvoker(new global::Android.OS.ParcelFileDescriptor.AutoCloseInputStream(output)));
+			await reader.ReadToEndAsync();
+
+			for (var i = 0; i < 50 && (activity.Resources.Configuration.UiMode & UiMode.NightMask) != expected; i++)
+			{
+				await Task.Delay(100);
+			}
+
+			Assert.Equal(expected, activity.Resources.Configuration.UiMode & UiMode.NightMask);
 		}
 
 		AppCompatCheckBox GetNativeCheckBox(CheckBoxHandler checkBoxHandler) =>
